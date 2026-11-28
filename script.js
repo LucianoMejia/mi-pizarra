@@ -56,6 +56,7 @@ const ICONS = {
   chev: '<path d="m6 9 6 6 6-6"/>',
   tools: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
   halfc: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
+  share: '<path d="M12 15V4M8 8l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a1 1 0 0 0-1-1h-1"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   float: '<rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3"/><path d="m6.5 15.5 2-2 2 2 3-3.5"/>',
   pin: '<path d="M12 17v5"/><path d="M9 10.8a2 2 0 0 1-1.1 1.8l-1.8.9A2 2 0 0 0 5 15.2V17h14v-1.8a2 2 0 0 0-1.1-1.8l-1.8-.9a2 2 0 0 1-1.1-1.8V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>',
@@ -3145,6 +3146,7 @@ function buildMenu() {
     ['image', 'Exportar página como imagen (PNG)', '', exportPNG], ['pdf', 'Exportar esta página a PDF', '', () => exportPDF(true)], ['pdf', 'Exportar todas las páginas a PDF', 'Ctrl+P', () => exportPDF(false)], null,
     ['full', 'Pantalla completa', 'F11', toggleFull], ['present', 'Modo presentación (ocultar barras)', 'Tab', togglePresent], ['help', 'Atajos de teclado', 'F1', showHelp], null,
     ...(isStandalone() ? [] : [['install', 'Instalar Mi Pizarra como app', '', installApp]]),
+    ['share', 'Compartir Mi Pizarra', '', shareApp],
     ['tools', 'Restablecer barra de herramientas', '', resetBar], ['sparkle', 'Novedades', '', openHistory],
     ['info', 'Acerca de Mi Pizarra', '', openAbout]
   ];
@@ -3180,6 +3182,17 @@ let installEvt = null;
 const isStandalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
 window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
 window.addEventListener('appinstalled', () => { installEvt = null; buildMenu(); toast('Mi Pizarra quedó instalada ✓'); });
+// Compartir la página (igual que Mi QR): menú de compartir del sistema o, si no hay, copiar el enlace.
+const APP_URL = 'https://lucianomejia.github.io/mi-pizarra/';
+async function shareApp() {
+  const data = { title: 'Mi Pizarra', text: 'Una pizarra digital gratis para dar clases, sin instalar nada:', url: APP_URL };
+  if (navigator.share) {
+    try { await navigator.share(data); } catch (e) { if (e && e.name !== 'AbortError') toast('No se pudo compartir'); }
+    return;
+  }
+  try { await navigator.clipboard.writeText(APP_URL); toast('Enlace copiado: ' + APP_URL.replace('https://', '')); }
+  catch (e) { toast('Comparte este enlace: ' + APP_URL.replace('https://', '')); }
+}
 async function installApp() {
   if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice; installEvt = null; if (r.outcome === 'accepted') buildMenu(); return; }
   if (location.protocol === 'file:') { toast('Para instalarla abre la versión web: lucianomejia.github.io/mi-pizarra'); return; }
@@ -3368,6 +3381,9 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.4.6', items: [
+    ['📤', 'Compartir Mi Pizarra: desde el menú envía la página por WhatsApp, correo o la app que quieras (en computador se copia el enlace).']
+  ] },
   { v: '1.4.5', items: [
     ['📈', 'Al crear un plano o terminar una gráfica vuelves a Seleccionar con ella elegida: un clic afuera ya no crea otra por accidente.'],
     ['🗒️', 'En la pizarra flotante ahora puedes hacer figuras, planos y gráficas con funciones, y mover lo que hiciste con Seleccionar.'],
