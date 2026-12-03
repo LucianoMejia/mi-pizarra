@@ -3381,6 +3381,11 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.5.0', items: [
+    ['✦', 'Asistente: pídele gráficas, fórmulas, textos y figuras escribiendo. Es una red neuronal que funciona sin internet.'],
+    ['📈', 'Describe la gráfica con palabras: «parábola con raíces en -1 y 1 y un hueco en 3», «recta con pendiente 2 que pase por (1, 3)», «seno con amplitud 2 y periodo π».'],
+    ['➕', '«Agrégale la derivada» o «agrégale 2x + 1» se suman a la gráfica que ya tienes.']
+  ] },
   { v: '1.4.6', items: [
     ['📤', 'Compartir Mi Pizarra: desde el menú envía la página por WhatsApp, correo o la app que quieras (en computador se copia el enlace).']
   ] },

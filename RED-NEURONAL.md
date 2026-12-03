@@ -19,10 +19,32 @@ La red **no dibuja**: solo decide *qué* hay que hacer y lo devuelve como accion
 
 | Archivo | Qué es | ¿Lo tocas? |
 |---|---|---|
-| `red-neuronal.js` | Espacio para la red. Hoy trae un **modo demostración** con reglas (no es una red) | **Sí, aquí trabajas** |
+| `red-neuronal.js` | La red en el navegador y el intérprete de descripciones | **Sí, aquí trabajas** |
+| `modelo/intenciones.json` | Pesos de la red (lo genera `entrenar.py`) | No a mano |
+| `entrenamiento/` | `entrenar.py` (Python + numpy) y `frases.txt` con los ejemplos | Sí, para mejorarla |
 | `asistente.js` | Botón y chat | No |
 | `script.js` (al final) | API pública `window.MiPizarra` | No (pídelo si te falta una acción) |
 | `styles.css` (al final) | Estilos del chat | No |
+
+## Cómo está hecha
+
+1. **La red decide qué pide el usuario.** Es una red pequeña (entrada de n-gramas de letras → 32 neuronas → 8 salidas) entrenada en Python con numpy. Clasifica el mensaje en `grafica`, `describe`, `agregar`, `plano`, `formula`, `texto`, `figura` o `charla`. Pesa ~240 KB, corre en el navegador sin librerías y funciona sin internet. Aguanta errores de escritura («grafik», «parabola», sin tildes).
+2. **Después se sacan los datos.** Si es `describe` («cuadrática con cortes en -1 y 1 y un hueco en 3»), `red-neuronal.js` lee raíces, vértice, puntos, pendiente, asíntotas, huecos, amplitud, periodo, base y desplazamientos, y arma la función exacta para el motor de gráficas (`f(x) = a(x + 1)(x - 1)(x - 3)/(x - 3)`, el deslizador `a = 1` y el punto del hueco). Cuando los datos no alcanzan para una sola función, deja un deslizador. Cuando se contradicen, lo explica en vez de graficar.
+
+Si el modelo no carga (por ejemplo, abriendo `index.html` con doble clic), el chat sigue funcionando con palabras clave.
+
+**Volver a entrenar:** agrega frases a `entrenamiento/frases.txt` (formato `intencion | frase`) y corre
+
+```bash
+pip install numpy
+python entrenamiento/entrenar.py
+```
+
+Muestra el acierto con frases que no vio y guarda `modelo/intenciones.json`. Si cambias cómo se convierte el texto en números (`normalizar`, `rasgos`), cámbialo igual en `entrenar.py` y en `red-neuronal.js`.
+
+Desde la consola: `RedNeuronal.clasificar('parábola con vértice en (1, 2)')` y `RedNeuronal.interpretar('cúbica con raíces en -2, 0 y 3')`.
+
+**Pendiente en `script.js`:** los huecos se marcan con un punto normal (relleno). Sería mejor dibujarlo vacío, como en los libros.
 
 ## 1. El contrato
 
