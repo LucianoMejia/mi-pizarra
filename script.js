@@ -113,7 +113,7 @@ const cacheC = document.createElement('canvas'), cacheX = cacheC.getContext('2d'
 const measureX = document.createElement('canvas').getContext('2d');
 let W = 0, H = 0, DPR = 1;
 
-const S = { tool: 'pen', lastShape: 'line', color: '#1d1d1f', eraserMode: 'area', sel: [], op: 1, shapeAssist: true, smooth: 2, penBtn: 'pan', wheel: 'pan', presets: DEFAULT_PRESETS.map((p) => ({ ...p })), pi: 0, lastPen: 0, lastHl: 5 };
+const S = { tool: 'pen', lastShape: 'line', color: '#1d1d1f', eraserMode: 'area', sel: [], op: 1, dash: 'solid', shapeAssist: true, smooth: 2, penBtn: 'pan', wheel: 'pan', presets: DEFAULT_PRESETS.map((p) => ({ ...p })), pi: 0, lastPen: 0, lastHl: 5 };
 const SMOOTH = [0, 0.35, 0.55, 0.72];
 const HOLD_MS = 480;
 let doc, cur = 0, filePath = null;
@@ -231,7 +231,83 @@ function normExpr(src) {
     .replace(/[·×]/g, '*').replace(/÷/g, '/').replace(/π/g, 'pi').replace(/√/g, 'sqrt').replace(/²/g, '^2').replace(/³/g, '^3')
     .replace(/,/g, '.').replace(/[−–]/g, '-').replace(/\*\*/g, '^').replace(/[’´`]/g, "'");
 }
+/* ---------- Funciones a trozos, como en Desmos ----------
+   {x < 0: -x, x^2}        a trozos (lo último sin condición es «lo demás»)
+   x^2 {0 <= x <= 3}       restricción: solo existe donde se cumple la condición
+   Cada bloque {…} se compila aparte y se cambia por una función interna, así funciona dentro de cualquier expresión. */
+let pwSig = 0; // qué trozo se usó en la última evaluación: plotCurve corta la línea donde cambia (saltos sin rayas verticales)
+function cortarTop(s, esSep) {
+  const out = []; let d = 0, last = 0;
+  for (let i = 0; i < s.length; i++) {
+    const c = s[i];
+    if ('({['.includes(c)) d++; else if (')}]'.includes(c)) d--;
+    else if (!d && esSep(c, i)) { out.push(s.slice(last, i)); last = i + 1; }
+  }
+  out.push(s.slice(last));
+  return out.map((x) => x.trim());
+}
+// «;» siempre separa; la coma separa salvo entre dígitos (1,5 es un decimal).
+const partirTrozos = (s) => cortarTop(s, (c, i) => c === ';' || (c === ',' && !(/\d/.test(s[i - 1] || '') && /\d/.test(s[i + 1] || '')))).filter(Boolean);
+function compileCond(src, ctx, fns, used) {
+  const partes = String(src).replace(/≤/g, '<=').replace(/≥/g, '>=').replace(/=</g, '<=').replace(/=>/g, '>=').split(/(<=|>=|<|>|=)/);
+  if (partes.length < 3) return null;
+  const vals = [], ops = [];
+  for (let i = 0; i < partes.length; i++) {
+    if (i % 2) ops.push(partes[i]);
+    else { const f = compileExpr(partes[i], ctx, fns, used); if (!f) return null; vals.push(f); }
+  }
+  return (x) => {
+    let a = vals[0](x);
+    for (let k = 0; k < ops.length; k++) {
+      const b = vals[k + 1](x), o = ops[k], e = 1e-9 * Math.max(1, Math.abs(a), Math.abs(b));
+      if (!(o === '<' ? a < b : o === '>' ? a > b : o === '<=' ? a <= b + e : o === '>=' ? a >= b - e : Math.abs(a - b) <= e)) return false;
+      a = b;
+    }
+    return true;
+  };
+}
+function compileBloque(inner, ctx, fns, used) {
+  const trozos = partirTrozos(inner); if (!trozos.length) return null;
+  const casos = []; let resto = null;
+  for (let i = 0; i < trozos.length; i++) {
+    const p = trozos[i], dosp = cortarTop(p, (c) => c === ':');
+    if (dosp.length === 2) {
+      const c = compileCond(dosp[0], ctx, fns, used), v = compileExpr(dosp[1], ctx, fns, used);
+      if (!c || !v) return null; casos.push([c, v]);
+    } else if (dosp.length > 2) return null;
+    else if (trozos.length === 1) { const c = compileCond(p, ctx, fns, used); if (!c) return null; return (x) => { const ok = c(x); pwSig = pwSig * 3 + (ok ? 1 : 2); return ok ? 1 : NaN; }; }
+    else if (i === trozos.length - 1 && casos.length) { resto = compileExpr(p, ctx, fns, used); if (!resto) return null; }
+    else return null;
+  }
+  return (x) => {
+    for (let k = 0; k < casos.length; k++) if (casos[k][0](x)) { pwSig = pwSig * 7 + k + 1; return casos[k][1](x); }
+    pwSig = pwSig * 7; return resto ? resto(x) : NaN;
+  };
+}
+function sacarLlaves(src, ctx, fns, used) {
+  let out = '', i = 0;
+  fns = fns.slice();
+  while (i < src.length) {
+    const c = src[i];
+    if (c === '}') return null;
+    if (c !== '{') { out += c; i++; continue; }
+    let d = 0, j = i;
+    for (; j < src.length; j++) { if (src[j] === '{') d++; else if (src[j] === '}' && --d === 0) break; }
+    if (j >= src.length) return null;
+    const f = compileBloque(src.slice(i + 1, j), ctx, fns, used); if (!f) return null;
+    ctx.pw = (ctx.pw || 0) + 1;
+    let n = ctx.pw, nombre = 'zzq'; do { nombre += String.fromCharCode(97 + (n % 26)); n = Math.floor(n / 26); } while (n);
+    ctx.fns[nombre] = f; fns.push(nombre);
+    out += ' ' + nombre + '(x) '; i = j + 1;
+  }
+  return { s: out, fns };
+}
 function compileExpr(src, ctx, userFns, used) {
+  if (String(src).includes('{')) {
+    if (!ctx) ctx = { params: {}, fns: {}, depth: 0 };
+    const r = sacarLlaves(String(src).replace(/\\\{|\\left\\\{/g, '{').replace(/\\\}|\\right\\\}/g, '}'), ctx, userFns || [], used);
+    if (!r) return null; src = r.s; userFns = r.fns;
+  }
   const s = normExpr(src); if (!s) return null;
   try {
     const f = parse(tokenize(s, userFns || [], used), ctx);
@@ -275,7 +351,7 @@ function parseRow(raw) {
     if (parts.length === 2) return { kind: 'point', name: m[1] || '', bx: parts[0], by: parts[1] };
     if (m[1]) return { kind: 'error' };
   }
-  if (/[=<>]/.test(s)) return { kind: 'error' };
+  if (/[=<>]/.test(s.replace(/\{[^{}]*\}/g, ''))) return { kind: 'error' };
   return { kind: 'fn', name: null, body: s };
 }
 function buildModel(ex) {
@@ -322,7 +398,7 @@ const rowLabel = (r, ex) => {
   if (r.kind === 'ineq') return `y ${r.op.replace('<=', '≤').replace('>=', '≥')} ${prettyExpr(r.body)}`;
   return ex;
 };
-const prettyExpr = (s) => String(s).trim().replace(/\*/g, '·').replace(/\^2(?![0-9.])/g, '²').replace(/\^3(?![0-9.])/g, '³').replace(/sqrt/g, '√').replace(/\bpi\b/g, 'π');
+const prettyExpr = (s) => String(s).trim().replace(/\*/g, '·').replace(/\^2(?![0-9.])/g, '²').replace(/\^3(?![0-9.])/g, '³').replace(/sqrt/g, '√').replace(/\bpi\b/g, 'π').replace(/<=/g, '≤').replace(/>=/g, '≥');
 
 function planeGeom(it) {
   const x = Math.min(it.x1, it.x2), y = Math.min(it.y1, it.y2), w = Math.abs(it.x2 - it.x1), h = Math.abs(it.y2 - it.y1);
@@ -394,11 +470,12 @@ function specialPoints(it, g, m) {
 
 function plotCurve(ctx, g, f) {
   const st = Math.max(0.5, g.w / 1600);
-  ctx.beginPath(); let on = false, prevY = 0;
+  ctx.beginPath(); let on = false, prevY = 0, prevSig = 0;
   for (let px = g.x; px <= g.x + g.w + 0.01; px += st) {
-    const Y = safe(f, fromPX(g, px)); const py = toPY(g, Y);
+    pwSig = 0; const Y = safe(f, fromPX(g, px)); const py = toPY(g, Y), sig = pwSig;
     if (!isFinite(py) || Math.abs(py - g.oy) > g.h * 50 + 1e4) { on = false; continue; }
-    if (on && Math.abs(py - prevY) > g.h) on = false;
+    if (on && (Math.abs(py - prevY) > g.h || sig !== prevSig)) on = false;
+    prevSig = sig;
     if (!on) { ctx.moveTo(px, py); on = true; } else ctx.lineTo(px, py);
     prevY = py;
   }
@@ -797,14 +874,47 @@ function drawItem(ctx, it) {
     case 'plane': return drawPlane(ctx, it);
   }
   ctx.save(); ctx.strokeStyle = adapt(it.c); ctx.lineWidth = it.w; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.globalAlpha = it.o ?? 1;
+  if (it.ds && DASHES[it.ds]) ctx.setLineDash(DASHES[it.ds].d(it.w));
   const { x1, y1, x2, y2 } = it;
   ctx.beginPath();
-  if (it.t === 'line' || it.t === 'arrow') { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); if (it.t === 'arrow') arrowHead(ctx, x1, y1, x2, y2, it.w); }
+  if (it.t === 'line' || it.t === 'arrow') { ctx.moveTo(x1, y1); ctx.lineTo(x2, y2); ctx.stroke(); if (it.t === 'arrow') { ctx.setLineDash([]); arrowHead(ctx, x1, y1, x2, y2, it.w); } }
   else if (it.t === 'rect') { ctx.rect(Math.min(x1, x2), Math.min(y1, y2), Math.abs(x2 - x1), Math.abs(y2 - y1)); ctx.stroke(); }
   else if (it.t === 'ellipse') { ctx.ellipse((x1 + x2) / 2, (y1 + y2) / 2, Math.abs(x2 - x1) / 2, Math.abs(y2 - y1) / 2, 0, 0, Math.PI * 2); ctx.stroke(); }
   else if (it.t === 'poly') { const q = it.pts; ctx.moveTo(q[0][0], q[0][1]); for (let i = 1; i < q.length; i++) ctx.lineTo(q[i][0], q[i][1]); if (it.closed) ctx.closePath(); ctx.stroke(); }
   else if (it.t === 'triangle') { const t = triPts(it); ctx.moveTo(t[0][0], t[0][1]); ctx.lineTo(t[1][0], t[1][1]); ctx.lineTo(t[2][0], t[2][1]); ctx.closePath(); ctx.stroke(); }
   ctx.restore();
+}
+// Tipos de trazo para líneas y figuras. Las medidas van en proporción al grosor (con punta redonda cada guion se alarga medio grosor por lado).
+const DASHES = {
+  solid: { name: 'Continua', d: () => [], svg: '' },
+  dash: { name: 'Discontinua', d: (w) => [w * 3, w * 2.8], svg: '4.5 4' },
+  dot: { name: 'Punteada', d: (w) => [0.001, w * 2.3], svg: '0.1 4' },
+  dashdot: { name: 'Raya y punto', d: (w) => [w * 3.4, w * 2.4, 0.001, w * 2.4], svg: '6 3.5 0.1 3.5' }
+};
+const DASH_TOOLS = ['line', 'arrow', 'rect', 'ellipse', 'triangle'];
+const canDash = (it) => ['line', 'arrow', 'rect', 'ellipse', 'triangle', 'poly'].includes(it.t);
+function dashCfg() {
+  if (DASH_TOOLS.includes(S.tool)) return { v: S.dash };
+  if ((S.tool === 'select' || S.tool === 'lasso') && S.sel.some(canDash)) return { v: S.sel.find(canDash).ds || 'solid' };
+  return null;
+}
+function setDash(d) {
+  if (!DASHES[d]) return;
+  S.dash = d;
+  const objs = S.sel.filter(canDash);
+  if (objs.length) { snap(); for (const it of objs) { if (d === 'solid') delete it.ds; else it.ds = d; } changed(); }
+  buildDash(); buildStyleBtn();
+}
+function buildDash() {
+  const box = $('#dashBox'), dc = dashCfg();
+  box.hidden = !dc; if (!dc) return;
+  const row = $('#dashRow'); row.textContent = '';
+  for (const [k, o] of Object.entries(DASHES)) {
+    const b = document.createElement('button'); b.className = dc.v === k ? 'on' : ''; b.title = o.name;
+    b.innerHTML = `<svg viewBox="0 0 36 20"><path d="M4 10h28"${o.svg ? ` stroke-dasharray="${o.svg}"` : ''}/></svg>`;
+    const sp = document.createElement('span'); sp.textContent = o.name; b.append(sp);
+    b.onclick = () => setDash(k); row.append(b);
+  }
 }
 const triPts = (it) => { const l = Math.min(it.x1, it.x2), r = Math.max(it.x1, it.x2), t = Math.min(it.y1, it.y2), b = Math.max(it.y1, it.y2); return [[(l + r) / 2, t], [r, b], [l, b]]; };
 
@@ -1117,6 +1227,7 @@ ovC.addEventListener('pointerdown', (e) => {
       let x = wx, y = wy; if (t === 'plane') { x = Math.round(x / GRID) * GRID; y = Math.round(y / GRID) * GRID; }
       live = { t, x1: x, y1: y, x2: x, y2: y, c: S.color, w: r2(WIDTHS.shape.v / v.s) };
       if (t !== 'plane' && S.op < 1) live.o = S.op;
+      if (t !== 'plane' && S.dash !== 'solid') live.ds = S.dash;
       if (t === 'plane') { live.grid = true; live.ex = []; live.params = {}; live.u = GRID; live.kx = 1; live.ky = 1; live.w = Math.max(live.w, 2); }
       act = { type: 'shape', tool, id, sx: e.clientX, sy: e.clientY, wx, wy }; useCache = true; cacheValid = false; break;
     }
@@ -2338,6 +2449,7 @@ function fpDown(e) {
     let px = x, py = y; if (t === 'plane') { px = Math.round(x / GRID) * GRID; py = Math.round(y / GRID) * GRID; }
     fpLive = { t, x1: px, y1: py, x2: px, y2: py, c: S.color, w: r2(WIDTHS.shape.v / s) };
     if (t !== 'plane' && S.op < 1) fpLive.o = S.op;
+    if (t !== 'plane' && S.dash !== 'solid') fpLive.ds = S.dash;
     if (t === 'plane') Object.assign(fpLive, { grid: true, ex: [], params: {}, u: GRID, kx: 1, ky: 1, w: Math.max(fpLive.w, 2) });
     fpAct = { type: 'shape', tool, id: e.pointerId, sx: e.clientX, sy: e.clientY, wx: x, wy: y };
     fpDraw(); return;
@@ -2761,7 +2873,7 @@ const TL = {
   ellipse: { name: 'Elipse o círculo', key: 'O', text: 'Arrastra para dibujarla. Con Mayús sale un círculo perfecto.' },
   triangle: { name: 'Triángulo', key: 'Y', text: 'Arrastra para dibujarlo dentro del rectángulo que marcas.' },
   plane: { name: 'Plano cartesiano', key: 'G', text: 'Arrastra para crear un plano con ejes y cuadrícula. Doble clic encima para agregarle funciones.' },
-  func: { name: 'Graficar', key: 'F', text: 'Escribe funciones como y = x² o sin(x), con deslizadores, derivadas, puntos y desigualdades, como en GeoGebra.' },
+  func: { name: 'Graficar', key: 'F', text: 'Escribe funciones como y = x² o sin(x), con deslizadores, derivadas, puntos, desigualdades y funciones a trozos {x < 0: -x, x²}.' },
   math: { name: 'Fórmula', key: 'Q', text: 'Haz clic donde quieras y escríbela en LaTeX: fracciones, raíces, integrales, matrices… Doble clic sobre una fórmula para editarla.' },
   compass: { name: 'Compás', key: 'C', text: 'Presiona en el centro, abre hasta el radio y gira para trazar el arco. Si sueltas sin girar, dibuja el círculo completo.' },
   ruler: { name: 'Regla', toggle: true, on: () => !!INS.ruler, run: () => insToggle('ruler'), text: 'Aparece sobre la pizarra: arrástrala para moverla y gírala con el botón azul o la rueda. Dibuja pegado a su borde y la línea sale recta.' },
@@ -3042,7 +3154,7 @@ function buildStyle() {
     $('#presetDel').innerHTML = ico('trash') + '<span>Eliminar este lápiz</span>';
     $('#presetDel').disabled = S.presets.length <= 1; $('#presetDel').style.opacity = S.presets.length <= 1 ? 0.4 : 1;
   }
-  buildColors(); buildWidths(); buildOpacity();
+  buildColors(); buildWidths(); buildDash(); buildOpacity();
 }
 $('#presetDup').onclick = () => { if (S.presets.length >= 12) { toast('Máximo 12 lápices'); return; } S.presets.splice(S.pi + 1, 0, { ...curPreset() }); S.pi++; savePresets(); buildPresets(); buildStyle(); };
 $('#presetDel').onclick = () => { if (S.presets.length <= 1) return; S.presets.splice(S.pi, 1); S.pi = Math.max(0, S.pi - 1); savePresets(); closePops(); setTool('pen'); toast('Lápiz eliminado'); };
@@ -3389,6 +3501,10 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.6.0', items: [
+    ['🧩', 'Funciones a trozos como en Desmos: {x < 0: -x, x^2}. Y para mostrar solo un tramo: x^2 {0 <= x <= 3}. Los saltos se ven limpios, sin rayas verticales.'],
+    ['┄', 'Líneas punteadas, discontinuas y de raya y punto: elige el trazo en el estilo de las líneas, flechas y figuras (también para lo que ya está seleccionado).']
+  ] },
   { v: '1.5.0', items: [
     ['✦', 'Asistente: pídele gráficas, fórmulas, textos y figuras escribiendo. Es una red neuronal que funciona sin internet.'],
     ['📈', 'Describe la gráfica con palabras: «parábola con raíces en -1 y 1 y un hueco en 3», «recta con pendiente 2 que pase por (1, 3)», «seno con amplitud 2 y periodo π».'],

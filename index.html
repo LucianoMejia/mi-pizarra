@@ -19,10 +19,10 @@
 <meta name="apple-mobile-web-app-title" content="Mi Pizarra">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Mi Pizarra</title>
-<link rel="icon" href="logo.svg?v=1.5.0" type="image/svg+xml">
-<link rel="alternate icon" href="favicon.ico?v=1.5.0">
-<link rel="apple-touch-icon" href="icon-180.png?v=1.5.0">
-<link rel="stylesheet" href="styles.css?v=1.5.0">
+<link rel="icon" href="logo.svg?v=1.6.0" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico?v=1.6.0">
+<link rel="apple-touch-icon" href="icon-180.png?v=1.6.0">
+<link rel="stylesheet" href="styles.css?v=1.6.0">
 </head>
 <body>
 <canvas id="bg"></canvas>
@@ -30,7 +30,7 @@
 <canvas id="ov"></canvas>
 <textarea id="editor" spellcheck="false"></textarea>
 
-<div id="brand"><img src="logo.svg?v=1.5.0" alt="" width="28" height="28"><span>Mi Pizarra</span></div>
+<div id="brand"><img src="logo.svg?v=1.6.0" alt="" width="28" height="28"><span>Mi Pizarra</span></div>
 
 <div id="topbar" class="bar">
   <button class="ib" id="btnMenu" title="Menú"></button>
@@ -90,6 +90,10 @@
   </div>
   <h4 id="widthTitle">Grosor</h4>
   <div id="widths" class="widths"></div>
+  <div id="dashBox" hidden>
+    <h4>Trazo</h4>
+    <div id="dashRow" class="kinds dashes"></div>
+  </div>
   <div id="opBox">
     <h4>Opacidad</h4>
     <div id="opacityRow" class="widths opacity"></div>
@@ -138,6 +142,7 @@
         <li><code>x = 2</code> recta vertical</li>
         <li><code>y &gt; x + 1</code> · <code>y &lt;= x^2</code> región sombreada</li>
         <li><code>f'(x)</code> derivada · <code>g(x) = f(x) + 1</code></li>
+        <li><code>{x &lt; 0: -x, x^2}</code> función a trozos · <code>x^2 {0 &lt;= x &lt;= 3}</code> solo en un tramo</li>
         <li>Funciones: sin cos tan sqrt abs ln log exp, <code>|x|</code>, π</li>
       </ul>
     </details>
@@ -231,9 +236,9 @@
 
 <div id="modalBg">
   <div class="modal about">
-    <img src="logo.svg?v=1.5.0" alt="" width="72" height="72">
+    <img src="logo.svg?v=1.6.0" alt="" width="72" height="72">
     <h3>Mi Pizarra</h3>
-    <p class="ver">Versión 1.5.0<br>Tu pizarra digital para clases, tutorías e ideas</p>
+    <p class="ver">Versión 1.6.0<br>Tu pizarra digital para clases, tutorías e ideas</p>
     <p>Hecho por <strong>José Luciano Mejía Arias</strong></p>
     <div class="socials">
       <a class="ig" href="https://instagram.com/lucianomejia17" target="_blank" rel="noopener"><span class="badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.8"/><circle cx="17.2" cy="6.8" r="1.1" fill="currentColor" stroke="none"/></svg></span>Instagram</a>
@@ -261,8 +266,8 @@
 
 <div id="toast"></div>
 <input type="file" id="fileInput" accept=".pizarra,.json">
-<script src="script.js?v=1.5.0"></script>
-<script src="red-neuronal.js?v=1.5.0"></script>
-<script src="asistente.js?v=1.5.0"></script>
+<script src="script.js?v=1.6.0"></script>
+<script src="red-neuronal.js?v=1.6.0"></script>
+<script src="asistente.js?v=1.6.0"></script>
 </body>
 </html>

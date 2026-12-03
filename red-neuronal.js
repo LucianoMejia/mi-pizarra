@@ -478,7 +478,7 @@
     const out = []; let p = 0, ini = 0;
     for (let i = 0; i < s.length; i++) {
       const c = s[i]; let n = 0;
-      if (c === '(') p++; else if (c === ')') p--;
+      if (c === '(' || c === '{') p++; else if (c === ')' || c === '}') p--;
       else if (!p) {
         if (c === ';' || (c === ',' && /\s/.test(s[i + 1] || ' '))) n = 1;
         else { const m = /^\s+(?:y|e)\s+(?!=)/i.exec(s.slice(i)); if (m) n = m[0].length; }

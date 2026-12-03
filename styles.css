@@ -277,6 +277,9 @@ body.dark .socials .gh .badge{ background:#F5F5F7; color:#111; }
 }
 .kinds button svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
 .kinds button.on{ background:var(--accent-fill); color:var(--accent-text); }
+.kinds.dashes{ grid-template-columns:repeat(4,1fr); }
+.kinds.dashes button svg{ width:36px; height:20px; stroke-width:2.6; }
+.kinds.dashes button span{ font-size:10.5px; white-space:nowrap; }
 .kinds button:active{ transform:scale(0.96); }
 @media (hover:hover) and (pointer:fine){ .kinds button:hover:not(.on){ background:var(--fill); } }
 .colors{ display:flex; flex-wrap:wrap; gap:8px; padding:4px 10px 10px; }

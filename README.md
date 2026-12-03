@@ -22,7 +22,7 @@ En iPhone/iPad: Safari → Compartir → «Agregar a inicio».
 | S | Selección libre: dibuja un lazo alrededor de lo que quieres seleccionar |
 | 1…9 | Lápices de la bandeja (P = último bolígrafo, M = último resaltador) |
 | E | Borrador: Goma (corta lo que tocas) o Trazo completo |
-| L / A / R / O / Y | Línea, flecha, rectángulo, elipse, triángulo (Mayús = recto/cuadrado) |
+| L / A / R / O / Y | Línea, flecha, rectángulo, elipse, triángulo (Mayús = recto/cuadrado). En su estilo eliges el trazo: continuo, discontinuo, punteado o raya y punto |
 | G | Plano cartesiano |
 | F | Graficar, tipo GeoGebra |
 | T | Texto con barra de símbolos (π, √, ², ≤, ∞, θ, Σ, ∫, ℝ…) |
@@ -116,6 +116,8 @@ Elige **F**, arrastra un recuadro y escribe en el panel lateral:
 | `x = 2` | recta vertical |
 | `y > x + 1`, `y <= x^2` | región sombreada |
 | `g(x) = f'(x)` | derivada y funciones que usan otras |
+| `{x < 0: -x, x^2}` | función a trozos (como en Desmos; lo último sin condición vale para el resto) |
+| `x^2 {0 <= x <= 3}` | la función solo en ese tramo |
 
 - Marca automáticamente **raíces, máximos, mínimos, corte con y e intersecciones**, con sus coordenadas.
 - Pasa el mouse sobre una curva para leer el punto exacto.
