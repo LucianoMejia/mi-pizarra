@@ -1,0 +1,126 @@
+# Frases de ejemplo para entrenar la red del Asistente.
+# Formato:  intencion | frase
+# Intenciones: grafica, describe, agregar, plano, formula, texto, figura, charla
+#   grafica  -> el usuario escribe la función (x^2 - 3, y = 2x + 1…)
+#   describe -> el usuario describe la función con palabras (raíces, vértice, hueco…)
+# Agrega frases reales de clase (con errores de escritura y todo) y vuelve a entrenar.
+
+grafica | grafica x^2 - 3
+grafica | graficame y = 2x + 1
+grafica | dibuja f(x) = sin(x)
+grafica | traza la funcion x^3 - x
+grafica | quiero ver la grafica de sqrt(x)
+grafica | grafica 1/x
+grafica | grafica ln(x) y e^x
+grafica | haz la grafica de y = |x|
+grafica | x^2 + 2x + 1
+grafica | y = 3x - 2
+grafica | f(x) = cos(2x)
+grafica | grafica y > x + 1
+grafica | dibujame 2^x
+grafica | me graficas x^2 y 2x+1 porfa
+grafica | grafik x^2-4
+grafica | grafica sen(x) + 1
+grafica | puedes graficar y = x^2 - 4x + 4
+grafica | muestrame la funcion f(x)=1/(x-2)
+grafica | grafica la funcion raiz(x+1)
+grafica | grafica tan(x)
+
+describe | grafica una funcion cuadratica con dos puntos de corte en -1 y 1
+describe | quiero una parabola con raices en 2 y 5
+describe | una parabola con vertice en (1, -4) que pase por el origen
+describe | dibuja una recta con pendiente 2 que pase por (1, 3)
+describe | recta que pasa por (0,1) y (2,5)
+describe | una cubica con raices en -2, 0 y 3
+describe | funcion con un hueco en x = 2
+describe | una racional con asintota vertical en x = 1
+describe | una exponencial creciente que pase por (0, 3)
+describe | un seno con amplitud 2 y periodo pi
+describe | parabola que abra hacia abajo con vertice en (0,4)
+describe | una funcion lineal que corte el eje y en 3
+describe | cuadratica con raiz doble en 2
+describe | hazme una parabola con minimo en (2,-1)
+describe | valor absoluto con vertice en (1, 2)
+describe | raiz cuadrada que empiece en (-1, 0)
+describe | logaritmo con asintota en x = 2
+describe | una hiperbola con asintotas en x = 0 y y = 1
+describe | parabola desplazada 3 unidades a la derecha
+describe | una funcion de grado 4 con raices en -2, -1, 1 y 2
+describe | grafica una cuadratica con cortes en -1 y 1 que tenga un hueco en 3
+describe | quiero graficar una recta decreciente que corte x en 4
+describe | una parabola que pase por (0,1), (1,2) y (2,5)
+describe | coseno con periodo 4 y amplitud 3
+describe | dibujame una funcion que tenga maximo en (2, 5)
+
+agregar | agregale la derivada
+agregar | añade la derivada a la grafica
+agregar | ponle tambien 2x + 1
+agregar | agrega y = x a la grafica
+agregar | en la misma grafica pon sin(x)
+agregar | sumale la funcion x^2
+agregar | agrega la segunda derivada
+agregar | añade otra funcion: cos(x)
+agregar | metele tambien la recta y = 3
+agregar | agrega a esa grafica una parabola con vertice en (0,0)
+agregar | ponle una recta con pendiente -1 en la misma grafica
+agregar | agregale g(x) = x^3
+
+plano | un plano cartesiano
+plano | hazme un plano
+plano | dibuja los ejes
+plano | pon un plano vacio
+plano | necesito unos ejes coordenados
+plano | plano cartesiano porfa
+plano | crea un plano para graficar
+plano | quiero un plano cartesiano grande
+plano | dame un plano xy
+
+formula | formula a^2 + b^2 = c^2
+formula | escribe la formula general
+formula | pon la formula cuadratica
+formula | la formula de la pendiente
+formula | escribe en latex \frac{a}{b}
+formula | formula del area del circulo
+formula | ecuacion: e = mc^2
+formula | ponme el teorema de pitagoras como formula
+formula | formula de la distancia entre dos puntos
+formula | escribe la ecuacion \int_0^1 x dx
+
+texto | escribe "Teorema de Pitagoras"
+texto | pon el titulo Funciones cuadraticas
+texto | anota: tarea para el lunes
+texto | escribe hola a todos
+texto | pon un texto que diga Ejercicio 1
+texto | escribe 'Clase 5: derivadas'
+texto | anota que el examen es el viernes
+texto | escribe mi nombre: Luciano
+
+figura | dibuja un circulo
+figura | haz un cuadrado
+figura | pon una flecha
+figura | un triangulo
+figura | dibujame un rectangulo
+figura | una linea
+figura | traza una circunferencia
+figura | dibuja una elipse grande
+figura | hazme un ovalo
+figura | pon un segmento
+
+charla | hola
+charla | gracias
+charla | que puedes hacer
+charla | ayuda
+charla | como funcionas
+charla | buenos dias
+charla | quien eres
+charla | jaja
+charla | ok
+charla | no entiendo
+charla | adios
+charla | que hora es
+charla | cuentame un chiste
+charla | eres una inteligencia artificial?
+charla | muy bien
+charla | hola profe
+charla | listo
+charla | como estas
