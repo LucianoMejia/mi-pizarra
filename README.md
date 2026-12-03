@@ -149,9 +149,11 @@ Otros atajos: Ctrl+Z / Ctrl+Y, Supr, Ctrl+C / V / D, Ctrl+A, AvPág / RePág, Ct
 - Las imágenes quedan **debajo de la tinta**: puedes escribir y borrar encima sin dañarlas.
 - Con Seleccionar (V): arrastra para mover, usa cualquiera de las cuatro esquinas para cambiar el tamaño y Supr para eliminarla.
 
-## Asistente (en desarrollo)
+## Asistente
 
-El botón **Asistente** abre un chat para pedir gráficas, fórmulas, textos y figuras escribiendo. Por ahora funciona en modo demostración (reglas sencillas); la red neuronal se integra en `red-neuronal.js`. Guía: [RED-NEURONAL.md](RED-NEURONAL.md).
+El botón **Asistente** abre un chat para pedir gráficas, fórmulas, textos y figuras escribiendo. Una red neuronal pequeña (sin librerías, funciona sin internet) decide qué pides, y luego se arma la función exacta. Entiende funciones escritas («grafica x^2 - 3 y 2x») y descritas con palabras: «parábola con raíces en -1 y 1 y un hueco en 3», «recta con pendiente 2 que pase por (1, 3)», «seno con amplitud 2 y periodo π». También «agrégale la derivada». Todo lo que hace se deshace con un solo Ctrl+Z.
+
+Cómo está hecho y cómo volver a entrenarla: [RED-NEURONAL.md](RED-NEURONAL.md).
 
 ## Publicar una versión nueva
 
@@ -168,7 +170,8 @@ Hecho por **José Luciano Mejía Arias** · [Instagram](https://instagram.com/lu
 - `index.html` — estructura
 - `styles.css` — tokens de color, sombras y movimiento (los mismos de mi-qr)
 - `script.js` — lienzo, herramientas, reconocimiento de figuras, exportación y API `window.MiPizarra` para el asistente
-- `asistente.js` — botón y chat del asistente · `red-neuronal.js` — espacio para la red neuronal ([guía](RED-NEURONAL.md))
+- `asistente.js` — botón y chat del asistente · `red-neuronal.js` — la red y el intérprete de descripciones ([guía](RED-NEURONAL.md))
+- `modelo/intenciones.json` — pesos de la red · `entrenamiento/` — `entrenar.py` y `frases.txt` para volver a entrenarla
 - `manifest.webmanifest`, `sw.js` — app instalable y modo sin conexión
 - `logo.svg`, `icon-*.png`, `favicon.ico` — íconos · `og-image.jpg` — vista previa al compartir el link
 - `vendor/mathjax` (fórmulas) y `vendor/pdfjs` (PDFs) — librerías incluidas para que funcione sin internet; se cargan solo cuando se usan

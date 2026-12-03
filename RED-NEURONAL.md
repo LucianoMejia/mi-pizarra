@@ -44,7 +44,7 @@ Muestra el acierto con frases que no vio y guarda `modelo/intenciones.json`. Si 
 
 Desde la consola: `RedNeuronal.clasificar('parábola con vértice en (1, 2)')` y `RedNeuronal.interpretar('cúbica con raíces en -2, 0 y 3')`.
 
-**Pendiente en `script.js`:** los huecos se marcan con un punto normal (relleno). Sería mejor dibujarlo vacío, como en los libros.
+**Huecos:** un punto que cae donde la función no existe pero sí a los lados (0/0, como en `(x - 3)/(x - 3)`) se dibuja vacío, como en los libros. Lo hace `script.js` solo; no hay que marcarlo.
 
 ## 1. El contrato
 

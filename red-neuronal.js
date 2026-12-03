@@ -332,7 +332,7 @@
     if (A !== undefined && nulo(A)) return { error: 'Con esos datos la función sería constante.' };
     const arriba = raices.length ? por(A === undefined ? 'a' : A, producto(raices)) : A === undefined ? 'a' : (fnum(A).includes('/') ? '(' + fnum(A) + ')' : fnum(A));
     return { cuerpo: mas(arriba + '/' + den, k), f: (x, s) => (A === undefined ? s.a : A) * g(x) + k, conK: true, deslizadores: A === undefined ? { a: d.signo || 1 } : undefined,
-      nota: nota + (A === undefined ? DESLIZA('a', 'estirarla o voltearla') : '') };
+      nota: nota + (A === undefined ? 'Hay infinitas así: ' + DESLIZA('a', 'estirarla o voltearla') : '') };
   }
 
   function exponencial(d) {

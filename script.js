@@ -506,13 +506,21 @@ function drawPlane(ctx, it) {
       if (it.coords !== false) pill(ctx, `(${fmt2(q.X)}, ${fmt2(q.Y)})`, px, py - 15, adapt(q.c), fs - 2);
     }
   }
-  // Puntos definidos
+  // Puntos definidos. Si el punto cae donde una función no existe pero sí a los lados (0/0), es un hueco: se dibuja vacío.
+  const fnRows = m.rows.map((r, i) => ({ r, i })).filter((o) => o.r.kind === 'fn' && !ex[o.i].hide);
+  const huecoDe = (X, Y) => fnRows.find(({ r }) => {
+    if (isFinite(safe(r.f, X))) return false;
+    const a = safe(r.f, X - 1e-5), b = safe(r.f, X + 1e-5);
+    return isFinite(a) && isFinite(b) && Math.abs((a + b) / 2 - Y) < 1e-3 * Math.max(1, Math.abs(Y));
+  });
   m.rows.forEach((r, i) => {
     if (r.kind !== 'point' || ex[i].hide) return;
     const X = safe(r.fx, 0), Y = safe(r.fy, 0), px = toPX(g, X), py = toPY(g, Y);
     if (!isFinite(px) || !isFinite(py) || px < x || px > x + w || py < y || py > y + h) return;
-    ctx.fillStyle = adapt(ex[i].c); ctx.strokeStyle = paintBoard ? paintBoard.bg : '#fff'; ctx.lineWidth = 2;
-    ctx.beginPath(); ctx.arc(px, py, 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    const hueco = huecoDe(X, Y);
+    if (hueco) { ctx.fillStyle = paintBoard ? paintBoard.bg : '#fff'; ctx.strokeStyle = adapt(ex[hueco.i].c); ctx.lineWidth = 2.5; }
+    else { ctx.fillStyle = adapt(ex[i].c); ctx.strokeStyle = paintBoard ? paintBoard.bg : '#fff'; ctx.lineWidth = 2; }
+    ctx.beginPath(); ctx.arc(px, py, hueco ? 5.5 : 6, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     const label = (r.name ? r.name + ' ' : '') + (it.coords !== false ? `(${fmt2(X)}, ${fmt2(Y)})` : '');
     if (label.trim()) pill(ctx, label, px + 10, py - 16, adapt(ex[i].c), fs - 1, 'left');
   });
@@ -3536,10 +3544,19 @@ async function init() {
 const r2a = (n) => Math.round(n * 100) / 100;
 const FORMAS = ['rect', 'ellipse', 'triangle', 'line', 'arrow'];
 
-// Centro de la pantalla en coordenadas de la pizarra.
-function centro() {
-  const panel = $('#aiPanel').classList.contains('show') && innerWidth > 760 ? $('#aiPanel').getBoundingClientRect().right : 0;
-  return toWorld(panel + (W - panel) / 2, H / 2);
+// Parte de la pizarra que se ve: sin las barras de arriba y abajo ni el chat abierto.
+const izqChat = () => ($('#aiPanel') && $('#aiPanel').classList.contains('show') && innerWidth > 760 ? $('#aiPanel').getBoundingClientRect().right : 0);
+function visible() { const izq = izqChat(); return [...toWorld(izq + 12, 72), ...toWorld(W - 12, H - 72)]; }
+function centro() { const izq = izqChat(); return toWorld(izq + (W - izq) / 2, H / 2); }
+// Si lo nuevo quedó fuera de la vista, mueve la vista para mostrarlo.
+function mostrar(items) {
+  if (!items.length) return;
+  const bs = items.map(bbox), b = [Math.min(...bs.map((q) => q[0])), Math.min(...bs.map((q) => q[1])), Math.max(...bs.map((q) => q[2])), Math.max(...bs.map((q) => q[3]))];
+  const [x1, y1, x2, y2] = visible();
+  if (b[0] >= x1 && b[1] >= y1 && b[2] <= x2 && b[3] <= y2) return;
+  const v = view(), izq = izqChat();
+  v.x = Math.round((izq + W) / 2 - ((b[0] + b[2]) / 2) * v.s); v.y = Math.round(H / 2 - ((b[1] + b[3]) / 2) * v.s);
+  cacheValid = false;
 }
 const choca = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
@@ -3549,9 +3566,12 @@ function hueco(w, h) {
   const ocupado = P().items.filter((i) => !i.er).map(bbox);
   const libre = (x, y) => !ocupado.some((o) => choca([x - m, y - m, x + w + m, y + h + m], o));
   const x0 = Math.round((cx - w / 2) / GRID) * GRID, y0 = Math.round((cy - h / 2) / GRID) * GRID;
+  // Afuera de lo visible se puede, pero cuesta más.
+  const [vx1, vy1, vx2, vy2] = visible();
+  const fuera = (x, y) => (x < vx1 || y < vy1 || x + w > vx2 || y + h > vy2 ? 1000 : 0);
   let mejor = null, md = Infinity;
   for (let i = -20; i <= 20; i++) for (let j = -14; j <= 14; j++) {
-    const d = i * i + j * j * 1.5;
+    const d = i * i + j * j * 1.5 + fuera(x0 + i * GRID, y0 + j * GRID);
     if (d < md && libre(x0 + i * GRID, y0 + j * GRID)) { mejor = [x0 + i * GRID, y0 + j * GRID]; md = d; }
   }
   return mejor || [x0, y0];
@@ -3633,7 +3653,7 @@ function ejecutar(acciones) {
   }
   if (out.nuevos.length) {
     const p = P(); p.undo.push(antes); if (p.undo.length > 300) p.undo.shift(); p.redo = [];
-    setTool('select'); S.sel = out.nuevos.slice(); changed(); updateSelBar();
+    setTool('select'); S.sel = out.nuevos.slice(); mostrar(out.nuevos); changed(); updateSelBar();
   }
   return out;
 }
