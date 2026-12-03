@@ -3523,5 +3523,134 @@ async function init() {
   try { if (isPhone() && !localStorage.getItem('mi-pizarra-hint-dock')) { localStorage.setItem('mi-pizarra-hint-dock', '1'); setTimeout(() => toast('Desliza la barra de abajo para ver todas las herramientas'), 900); } } catch (_) {}
   { const tb = $('#topbar'); const on = () => tb.classList.toggle('more', tb.scrollWidth - tb.clientWidth - tb.scrollLeft > 8); tb.addEventListener('scroll', on, { passive: true }); window.addEventListener('resize', on); setTimeout(on, 50); }
 }
+/* =====================================================================
+   API pública para el asistente y la red neuronal (window.MiPizarra).
+   asistente.js y red-neuronal.js solo usan esto; ver RED-NEURONAL.md.
+   ===================================================================== */
+/* ---------- API: lo que la red puede hacer en la pizarra ---------- */
+const r2a = (n) => Math.round(n * 100) / 100;
+const FORMAS = ['rect', 'ellipse', 'triangle', 'line', 'arrow'];
+
+// Centro de la pantalla en coordenadas de la pizarra.
+function centro() {
+  const panel = $('#aiPanel').classList.contains('show') && innerWidth > 760 ? $('#aiPanel').getBoundingClientRect().right : 0;
+  return toWorld(panel + (W - panel) / 2, H / 2);
+}
+const choca = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
+
+// Busca el hueco libre más cercano al centro para no tapar lo que ya hay.
+function hueco(w, h) {
+  const [cx, cy] = centro(), m = GRID / 2;
+  const ocupado = P().items.filter((i) => !i.er).map(bbox);
+  const libre = (x, y) => !ocupado.some((o) => choca([x - m, y - m, x + w + m, y + h + m], o));
+  const x0 = Math.round((cx - w / 2) / GRID) * GRID, y0 = Math.round((cy - h / 2) / GRID) * GRID;
+  let mejor = null, md = Infinity;
+  for (let i = -20; i <= 20; i++) for (let j = -14; j <= 14; j++) {
+    const d = i * i + j * j * 1.5;
+    if (d < md && libre(x0 + i * GRID, y0 + j * GRID)) { mejor = [x0 + i * GRID, y0 + j * GRID]; md = d; }
+  }
+  return mejor || [x0, y0];
+}
+
+// Revisa las expresiones con el mismo motor de las gráficas.
+function revisar(ex) {
+  const m = buildModel(ex);
+  return m.rows.map((r, i) => (r.kind === 'error' ? ex[i].e : null)).filter(Boolean);
+}
+
+const ACCIONES = {
+  // { tipo:'grafica', funciones:['f(x) = x^2', 'y > x', 'A = (1, 2)'], ancho?:12, alto?:8 }  (en cuadros)
+  grafica(a, out) {
+    const fns = (Array.isArray(a.funciones) ? a.funciones : a.funcion ? [a.funcion] : []).map(String).filter((s) => s.trim());
+    const v = view(), cabeAn = Math.floor((W - 32) / v.s / GRID), cabeAl = Math.floor(H * 0.55 / v.s / GRID); // por defecto cabe en pantalla
+    const w = clamp(Math.round(+a.ancho || clamp(cabeAn, 6, 12)), 4, 40) * GRID, h = clamp(Math.round(+a.alto || clamp(cabeAl, 6, 8)), 4, 30) * GRID;
+    const ex = fns.map((e, i) => ({ e, c: FX_COLORS[i % FX_COLORS.length] }));
+    const malas = revisar(ex);
+    if (fns.length && malas.length === fns.length) throw new Error('no pude leer ' + malas.join(', '));
+    const [x, y] = hueco(w, h);
+    const it = { t: 'plane', x1: x, y1: y, x2: x + w, y2: y + h, c: S.color, w: 2, grid: true, ex, params: {}, u: GRID, kx: 1, ky: 1 };
+    P().items.push(it); out.nuevos.push(it);
+    if (malas.length) out.avisos.push('No pude leer: ' + malas.join(', '));
+    return fns.length ? `Gráfica con ${fns.length} ${fns.length === 1 ? 'función' : 'funciones'}` : 'Plano cartesiano';
+  },
+  // { tipo:'agregar_funcion', funcion:'g(x) = 2x' }  → a la gráfica elegida o a la última
+  agregar_funcion(a, out) {
+    const e = String(a.funcion || '').trim(); if (!e) throw new Error('falta «funcion»');
+    const planos = P().items.filter((i) => i.t === 'plane');
+    let it = out.nuevos.filter((i) => i.t === 'plane').pop() || S.sel.find((i) => i.t === 'plane') || planos[planos.length - 1];
+    if (!it) return ACCIONES.grafica({ funciones: [e] }, out);
+    exOf(it); it.ex.push({ e, c: FX_COLORS[it.ex.length % FX_COLORS.length] });
+    if (!out.nuevos.includes(it)) out.nuevos.push(it);
+    const malas = revisar([{ e }]);
+    if (malas.length) out.avisos.push('No pude leer: ' + malas.join(', '));
+    return 'Función agregada: ' + e;
+  },
+  // { tipo:'texto', texto:'Hola', tamano?:24 }
+  texto(a, out) {
+    const s = String(a.texto || '').trim(); if (!s) throw new Error('falta «texto»');
+    const v = view(), size = r2a(+a.tamano || WIDTHS.text.v / v.s);
+    const [x, y] = hueco(Math.min(s.length * size * 0.55, 600), size * 1.4 * s.split('\n').length);
+    const it = { t: 'text', x, y, s, c: a.color || S.color, size };
+    P().items.push(it); out.nuevos.push(it);
+    return 'Texto';
+  },
+  // { tipo:'formula', latex:'a^2 + b^2 = c^2' }
+  formula(a, out) {
+    const tex = String(a.latex || '').trim(); if (!tex) throw new Error('falta «latex»');
+    const v = view(), size = r2a(WIDTHS.text.v * 1.25 / v.s);
+    const [x, y] = hueco(Math.min(tex.length * size * 0.5, 600), size * 2);
+    const it = { t: 'math', tex, x, y, size, c: a.color || S.color };
+    P().items.push(it); out.nuevos.push(it);
+    return 'Fórmula';
+  },
+  // { tipo:'figura', forma:'rect'|'ellipse'|'triangle'|'line'|'arrow', ancho?:6, alto?:4 }  (en cuadros)
+  figura(a, out) {
+    if (!FORMAS.includes(a.forma)) throw new Error('forma desconocida: ' + a.forma + ' (usa ' + FORMAS.join(', ') + ')');
+    const w = clamp(+a.ancho || 6, 1, 40) * GRID, h = (a.forma === 'line' || a.forma === 'arrow') ? 0 : clamp(+a.alto || 4, 1, 30) * GRID;
+    const [x, y] = hueco(w, Math.max(h, GRID));
+    const it = { t: a.forma, x1: x, y1: y + (h ? 0 : GRID / 2), x2: x + w, y2: y + (h || GRID / 2), c: a.color || S.color, w: r2a(WIDTHS.shape.v / view().s) };
+    P().items.push(it); out.nuevos.push(it);
+    return 'Figura';
+  }
+};
+
+// Ejecuta una lista de acciones como UN solo paso de deshacer.
+function ejecutar(acciones) {
+  const lista = (Array.isArray(acciones) ? acciones : [acciones]).filter(Boolean);
+  const out = { hechas: [], avisos: [], nuevos: [] };
+  if (!lista.length) return out;
+  commitEditor(); if (gp.it) closeGraphPanel();
+  const antes = JSON.stringify(P().items);
+  for (const a of lista) {
+    const fn = ACCIONES[a && a.tipo];
+    if (!fn) { out.avisos.push('Acción desconocida: ' + (a && a.tipo)); continue; }
+    try { out.hechas.push(fn(a, out)); } catch (e) { out.avisos.push(`${a.tipo}: ${e.message || e}`); }
+  }
+  if (out.nuevos.length) {
+    const p = P(); p.undo.push(antes); if (p.undo.length > 300) p.undo.shift(); p.redo = [];
+    setTool('select'); S.sel = out.nuevos.slice(); changed(); updateSelBar();
+  }
+  return out;
+}
+
+// Lo que la red puede saber de la pizarra.
+function contexto() {
+  const p = P();
+  return {
+    pagina: cur + 1, paginas: doc.pages.length,
+    graficas: p.items.filter((i) => i.t === 'plane').map((i) => ({ funciones: (i.ex || i.fx || []).map((r) => r.e), seleccionada: S.sel.includes(i) })),
+    textos: p.items.filter((i) => i.t === 'text').map((i) => i.s).slice(-10),
+    formulas: p.items.filter((i) => i.t === 'math').map((i) => i.tex).slice(-10),
+    seleccion: S.sel.map((i) => i.t),
+    historial: (window.MiPizarra.historial || []).slice(-10)
+  };
+}
+
+
+window.MiPizarra = {
+  ejecutar, contexto, acciones: Object.keys(ACCIONES), historial: [],
+  ui: { icono: ico, cerrarPaneles() { commitEditor(); closePops(); if (gp.it) graphDone(); } }
+};
+
 init();
 })();

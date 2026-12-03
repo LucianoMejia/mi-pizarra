@@ -1,7 +1,7 @@
 /* Mi Pizarra — service worker: funciona sin internet y se actualiza solo. */
 const VERSION = 'mi-pizarra-v1.4.6';
 const SHELL = [
-  './', './index.html', './styles.css?v=1.4.6', './script.js?v=1.4.6', './logo.svg?v=1.4.6',
+  './', './index.html', './styles.css?v=1.4.6', './script.js?v=1.4.6', './red-neuronal.js?v=1.4.6', './asistente.js?v=1.4.6', './logo.svg?v=1.4.6',
   './favicon.ico?v=1.4.6', './icon-180.png?v=1.4.6', './icon-192.png', './icon-512.png', './manifest.webmanifest'
 ];
 self.addEventListener('install', (e) => {

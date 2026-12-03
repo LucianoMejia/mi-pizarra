@@ -149,6 +149,10 @@ Otros atajos: Ctrl+Z / Ctrl+Y, Supr, Ctrl+C / V / D, Ctrl+A, AvPág / RePág, Ct
 - Las imágenes quedan **debajo de la tinta**: puedes escribir y borrar encima sin dañarlas.
 - Con Seleccionar (V): arrastra para mover, usa cualquiera de las cuatro esquinas para cambiar el tamaño y Supr para eliminarla.
 
+## Asistente (en desarrollo)
+
+El botón **Asistente** abre un chat para pedir gráficas, fórmulas, textos y figuras escribiendo. Por ahora funciona en modo demostración (reglas sencillas); la red neuronal se integra en `red-neuronal.js`. Guía: [RED-NEURONAL.md](RED-NEURONAL.md).
+
 ## Publicar una versión nueva
 
 1. En `script.js` agrega un bloque nuevo **arriba** de `CHANGELOGS` con la versión y sus cambios (emoji + texto). No borres los anteriores: quien se salte versiones verá todas las novedades que se perdió, y en Menú → Novedades está el historial completo.
@@ -163,7 +167,8 @@ Hecho por **José Luciano Mejía Arias** · [Instagram](https://instagram.com/lu
 
 - `index.html` — estructura
 - `styles.css` — tokens de color, sombras y movimiento (los mismos de mi-qr)
-- `script.js` — lienzo, herramientas, reconocimiento de figuras, exportación
+- `script.js` — lienzo, herramientas, reconocimiento de figuras, exportación y API `window.MiPizarra` para el asistente
+- `asistente.js` — botón y chat del asistente · `red-neuronal.js` — espacio para la red neuronal ([guía](RED-NEURONAL.md))
 - `manifest.webmanifest`, `sw.js` — app instalable y modo sin conexión
 - `logo.svg`, `icon-*.png`, `favicon.ico` — íconos · `og-image.jpg` — vista previa al compartir el link
 - `vendor/mathjax` (fórmulas) y `vendor/pdfjs` (PDFs) — librerías incluidas para que funcione sin internet; se cargan solo cuando se usan
