@@ -3501,6 +3501,9 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.6.1', items: [
+    ['🔍', 'En el celular vuelven los botones de zoom: + y − a la derecha, encima del Asistente. Toca el porcentaje para volver al 100 %.']
+  ] },
   { v: '1.6.0', items: [
     ['🧩', 'Funciones a trozos como en Desmos: {x < 0: -x, x^2}. Y para mostrar solo un tramo: x^2 {0 <= x <= 3}. Los saltos se ven limpios, sin rayas verticales.'],
     ['┄', 'Líneas punteadas, discontinuas y de raya y punto: elige el trazo en el estilo de las líneas, flechas y figuras (también para lo que ya está seleccionado).']

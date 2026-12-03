@@ -483,7 +483,12 @@ body.present .bar:not(#topbar), body.present #symbols, body.present .sheet{ disp
    Celulares (vertical y horizontal): barra abajo al alcance del pulgar
    ===================================================================== */
 @media (max-width: 760px), (max-height: 500px) and (pointer: coarse){
-  #brand, #zoombar{ display:none !important; }
+  #brand{ display:none !important; }
+  /* zoom en columna a la derecha, encima del botón del Asistente (como en los mapas) */
+  #zoombar{ right:8px; bottom:calc(122px + env(safe-area-inset-bottom,0px)); flex-direction:column; gap:0; padding:3px; border-radius:14px; }
+  #zoombar .ib{ width:40px; height:40px; }
+  #zIn{ order:-1; } #zOut{ order:1; }
+  #zoomLabel{ min-width:40px; height:28px; font-size:11px; }
   #topbar{
     top:auto; bottom:calc(8px + env(safe-area-inset-bottom,0px)); left:8px; right:8px; transform:none;
     width:auto; max-width:none; flex-wrap:nowrap; justify-content:flex-start;

@@ -1,8 +1,8 @@
 /* Mi Pizarra — service worker: funciona sin internet y se actualiza solo. */
-const VERSION = 'mi-pizarra-v1.6.0';
+const VERSION = 'mi-pizarra-v1.6.1';
 const SHELL = [
-  './', './index.html', './styles.css?v=1.6.0', './script.js?v=1.6.0', './red-neuronal.js?v=1.6.0', './asistente.js?v=1.6.0', './logo.svg?v=1.6.0',
-  './favicon.ico?v=1.6.0', './icon-180.png?v=1.6.0', './icon-192.png', './icon-512.png', './manifest.webmanifest', './modelo/intenciones.json'
+  './', './index.html', './styles.css?v=1.6.1', './script.js?v=1.6.1', './red-neuronal.js?v=1.6.1', './asistente.js?v=1.6.1', './logo.svg?v=1.6.1',
+  './favicon.ico?v=1.6.1', './icon-180.png?v=1.6.1', './icon-192.png', './icon-512.png', './manifest.webmanifest', './modelo/intenciones.json'
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
