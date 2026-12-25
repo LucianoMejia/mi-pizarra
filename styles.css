@@ -117,14 +117,14 @@ canvas{ position:absolute; left:0; top:0; display:block; }
 /* ---------- Marca ---------- */
 #brand{
   position:absolute; top:12px; left:14px; z-index:9; height:48px; display:flex; align-items:center; gap:9px;
-  padding:0 14px 0 10px; border-radius:var(--radius-md);
+  padding:0 16px 0 13px; border-radius:var(--radius-md);
   background:var(--material); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
   box-shadow:var(--shadow-bar); transition:transform 160ms var(--ease-out);
 }
 #brand:active{ transform:scale(.97); }
-#brand img{ border-radius:7px; }
-#brand span{ font:600 17px/1 var(--font-display); letter-spacing:-0.022em; color:var(--ink); white-space:nowrap; }
-@media (max-width: 1320px){ #brand span{ display:none; } #brand{ padding:0 10px; } }
+#brand svg{ width:20px; height:20px; fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; color:var(--accent-text); }
+#brand span{ font:600 15px/1 var(--font-ui); color:var(--ink); white-space:nowrap; }
+@media (hover:hover) and (pointer:fine){ #brand:hover{ background:var(--panel); } }
 @media (max-width: 1100px){ #brand{ display:none; } }
 body.present #brand{ display:none; }
 

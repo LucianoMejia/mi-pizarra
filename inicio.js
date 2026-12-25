@@ -14,7 +14,7 @@ const lupa = campo({ type: 'search', placeholder: 'Buscar', 'aria-label': 'Busca
 const buscador = el('label', { clase: 'in-buscar' }, el('span', { clase: 'i', icono: 'search' }), lupa);
 const cuenta = el('div', { clase: 'in-cuenta' });
 const cuerpo = el('main', { clase: 'in-cuerpo' });
-const logo = el('div', { clase: 'in-logo' }, el('img', { src: $('#brand img').src, alt: '', width: 30, height: 30 }), el('span', {}, 'Mi Pizarra'));
+const logo = el('div', { clase: 'in-logo' }, el('img', { src: $('link[rel=icon]').href, alt: '', width: 30, height: 30 }), el('span', {}, 'Mi Pizarra'));
 const pantalla = el('div', { id: 'inicio', role: 'dialog', 'aria-label': 'Inicio', tabIndex: -1, hidden: true }, el('header', { clase: 'in-cab' }, logo, buscador, cuenta), cuerpo);
 const menu = el('div', { id: 'inMenu', clase: 'pop' });
 document.body.append(pantalla, menu);
@@ -30,25 +30,32 @@ function abrirInicio() {
   pintar(); A.cargarTodo();
   clearInterval(reloj); reloj = setInterval(() => { if (document.visibilityState === 'visible' && !menu.classList.contains('show')) A.cargarTodo(); }, 30000);
 }
-function cerrarInicio() {
+// entra: se va a una pizarra. Queda un paso en el historial para que Atrás (del navegador o del celular) vuelva al inicio.
+function cerrarInicio(entra) {
   if (!NUBE.enInicio) return;
   cerrarMenu(); A.cerrarPanel(); clearInterval(reloj); NUBE.enInicio = false; document.body.classList.remove('en-inicio'); pantalla.hidden = true;
   for (const n of document.body.children) n.inert = false;
   if (document.activeElement) document.activeElement.blur(); // las teclas vuelven a ser de la pizarra
+  if (entra === true) history.pushState({ pizarra: true }, '', location.href);
   A.ponerHash(); M.repintar();
 }
-NUBE.abrirInicio = abrirInicio; NUBE.cerrarInicio = cerrarInicio;
+function salirAlInicio() { if (history.state && history.state.pizarra) history.back(); else abrirInicio(); }
+addEventListener('popstate', () => {
+  const dentro = history.state && history.state.pizarra;
+  if (dentro && NUBE.enInicio && !location.hash) cerrarInicio(); else if (!dentro && !NUBE.enInicio && !location.hash) abrirInicio();
+});
+NUBE.abrirInicio = abrirInicio; NUBE.salirAlInicio = salirAlInicio; NUBE.cerrarInicio = cerrarInicio;
 NUBE.alCambiar = () => { if (NUBE.enInicio) pintar(); };
-$('#brand').onclick = abrirInicio; $('#btnInicio').innerHTML = ico('home'); $('#btnInicio').onclick = abrirInicio;
+for (const b of [$('#brand'), $('#btnInicio')]) { b.innerHTML = ico('home') + '<span>Inicio</span>'; b.onclick = salirAlInicio; }
 document.addEventListener('visibilitychange', () => { if (NUBE.enInicio && document.visibilityState === 'visible') A.cargarTodo(); });
 addEventListener('keydown', (e) => {
   if (!NUBE.enInicio || e.key !== 'Escape' || e.defaultPrevented) return;
-  if (menu.classList.contains('show')) cerrarMenu(true); else if (!renombrando) cerrarInicio();
+  if (menu.classList.contains('show')) cerrarMenu(true); else if (!renombrando) cerrarInicio(true);
 });
 
 /* ---------- Pizarra de este dispositivo ---------- */
 function local() {
-  if (!A.abierta) return M.doc.pages;
+  if (!A.abierta) return M.doc.pages; if (A.abierta.limpiarLocal) return []; // es la misma, ya camino a la cuenta
   try { return JSON.parse(localStorage.getItem('mi-pizarra-autosave')).pages.map((p) => ({ ...M.mkPage(), bg: p.bg, board: M.BOARDS[p.board] ? p.board : 'white', items: Array.isArray(p.items) ? p.items : [] })); } catch (_) { return []; }
 }
 
@@ -117,25 +124,25 @@ function deCuenta(p, mia) {
 }
 function entrar(p, mia) {
   A.abrir(p.id, mia ? '' : p.clave);
-  if (A.abierta && A.abierta.id === p.id) { if (mia) A.abierta.rol = 'dueno'; cerrarInicio(); }
+  if (A.abierta && A.abierta.id === p.id) { if (mia) A.abierta.rol = 'dueno'; cerrarInicio(true); }
 }
 function deAqui(pags) {
   return tarjeta({
-    id: 'aqui', nombre: 'Pizarra de este dispositivo', datos: ['Sin guardar en una cuenta', paginas(pags.length)].filter(Boolean).join(' · '), marca: '', dibujo: dibujar(pags),
-    abrir: () => { if (A.abierta && A.soltar(true) === false) return; cerrarInicio(); },
-    opciones: () => [['save', 'Guardar en mi cuenta', async () => { if (A.abierta && A.soltar(true) === false) return; cerrarInicio(); await NUBE.guardarEnCuenta(false); }]]
+    id: 'aqui', nombre: 'Pizarra de este dispositivo', datos: [NUBE.conCuenta() ? 'Ábrela para guardarla en tu cuenta' : 'Guardada solo aquí', paginas(pags.length)].filter(Boolean).join(' · '), marca: '', dibujo: dibujar(pags),
+    abrir: () => { if (A.abierta && A.soltar(true) === false) return; cerrarInicio(true); },
+    opciones: () => [['save', 'Guardar en mi cuenta', async () => { if (A.abierta && A.soltar(true) === false) return; cerrarInicio(true); await NUBE.guardarEnCuenta(false); }]]
   });
 }
 function suelta(N) { // la que está abierta por un enlace y no aparece en la lista
-  return tarjeta({ id: N.id, nombre: N.nombre || 'Pizarra compartida', datos: 'Abierta con un enlace', on: true, marca: 'Abierta', dibujo: N.listo ? dibujar(M.doc.pages) : null, abrir: cerrarInicio, opciones: () => [['open', 'Abrir', cerrarInicio], ['share', 'Copiar enlace', () => { A.copiar(N); }]] });
+  return tarjeta({ id: N.id, nombre: N.nombre || 'Pizarra compartida', datos: 'Abierta con un enlace', on: true, marca: 'Abierta', dibujo: N.listo ? dibujar(M.doc.pages) : null, abrir: () => cerrarInicio(true), opciones: () => [['open', 'Abrir', () => { cerrarInicio(true); }], ['share', 'Copiar enlace', () => { A.copiar(N); }]] });
 }
 async function nueva(e) {
   if (!NUBE.conCuenta()) {
     if (A.abierta || M.doc.pages.length > 1 || M.doc.pages[0].items.length) { M.newDoc(); if (M.doc.pages.length > 1 || M.doc.pages[0].items.length) return; }
-    cerrarInicio(); return;
+    cerrarInicio(true); return;
   }
   const b = e.currentTarget, antes = A.abierta;
-  await A.ocupando(b, () => NUBE.nueva()); if (A.abierta && A.abierta !== antes) cerrarInicio();
+  await A.ocupando(b, () => NUBE.nueva()); if (A.abierta && A.abierta !== antes) cerrarInicio(true);
 }
 
 function pintar() {

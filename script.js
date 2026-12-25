@@ -3306,7 +3306,7 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.pop') 
 
 function buildMenu() {
   const items = [
-    ['tools', 'Inicio: todas mis pizarras', '', () => NUBE.abrirInicio()], ['user', 'Mi cuenta', '', () => NUBE.abrirPanel('cuenta')], ['users', 'Compartir esta pizarra…', '', () => NUBE.guardarEnCuenta(true)], null,
+    ['tools', 'Inicio: todas mis pizarras', '', () => NUBE.salirAlInicio()], ['user', 'Mi cuenta', '', () => NUBE.abrirPanel('cuenta')], ['users', 'Compartir esta pizarra…', '', () => NUBE.guardarEnCuenta(true)], null,
     ['file', 'Nueva pizarra', '', newDoc], ['open', 'Abrir…', 'Ctrl+O', openFile], ['save', 'Guardar', 'Ctrl+S', () => save(false)],
     ['save', 'Guardar como archivo…', 'Ctrl+Mayús+S', () => save(true)], null,
     ['pdf', 'Abrir PDF como páginas…', '', () => pdfInput.click()],
@@ -3552,6 +3552,10 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.8.1', items: [
+    ['💾', 'Con tu cuenta, todo se guarda solo: también lo que hiciste antes de entrar y los archivos que abras. No hay que pulsar nada.'],
+    ['🏠', 'Botón «Inicio» siempre a la vista, y Atrás (en el navegador o el celular) también te lleva a todas tus pizarras.']
+  ] },
   { v: '1.8.0', items: [
     ['🏠', 'Nuevo inicio: todas tus pizarras con su miniatura. Con tu cuenta, la app abre ahí; también llegas tocando el logo o la casita.'],
     ['🗂️', 'Desde el inicio creas, abres, buscas, ordenas, cambias el nombre, duplicas, compartes y borras.'],

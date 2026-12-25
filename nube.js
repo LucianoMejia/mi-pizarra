@@ -522,7 +522,7 @@ for (const t of ['pointerdown', 'wheel']) $('#ov').addEventListener(t, dejarDeSe
 
 /* ---------- Abrir, guardar y soltar ---------- */
 function reiniciar() { sombra = new Map(); cola = []; pend = new Map(); espera = []; sucio = false; refs.clear(); imagenes.clear(); gente.clear(); vivas.clear(); NUBE.vivas = 0; vivo = false; reintento = 0; avisoLleno = false; vivaMia = null; ultCur = ''; faltaMini = false; apunto = null; seguido = 0; pildora.hidden = true; }
-function ponerHash() { const h = N && !NUBE.enInicio ? '#p=' + N.id + (N.rol !== 'dueno' && N.clave ? '.' + N.clave : '') : ''; if (location.hash !== h) history.replaceState(null, '', location.pathname + location.search + h); }
+function ponerHash() { const h = N && !NUBE.enInicio ? '#p=' + N.id + (N.rol !== 'dueno' && N.clave ? '.' + N.clave : '') : ''; if (location.hash !== h) history.replaceState(history.state, '', location.pathname + location.search + h); }
 let tG = 0; const tGuardar = () => { clearTimeout(tG); tG = setTimeout(() => NUBE.activa && NUBE.guardar(), 1200); };
 
 // Miniatura para el inicio: se rehace un rato después de escribir, o al salir de la pizarra.
@@ -544,8 +544,7 @@ async function mandarMini(id, clave, pagina) {
 function abrir(id, clave = '', { subir = false, nombre = '' } = {}) {
   if (N && N.id === id) { if (clave && clave !== N.clave) { N.clave = clave; conectar(); } return; }
   if (N && soltar(false) === false) return;
-  M.commitEditor(); M.closeGraphPanel();
-  if (!subir) { M.autosave(); if (M.sinRespaldo && !confirm('La pizarra de este dispositivo es muy grande y no quedó respaldada. Si sigues, se perderá. ¿Abrir la otra de todos modos?')) return; }
+  if (!subir) { M.commitEditor(); M.closeGraphPanel(); M.autosave(); if (M.sinRespaldo && !confirm('La pizarra de este dispositivo es muy grande y no quedó respaldada. Si sigues, se perderá. ¿Abrir la otra de todos modos?')) return; }
   reiniciar();
   N = { id, clave, nombre, rol: subir ? 'dueno' : 'ver', listo: false };
   NUBE.activa = true;
@@ -593,6 +592,8 @@ NUBE.guardar = () => {
 addEventListener('pagehide', () => NUBE.guardar());
 addEventListener('beforeunload', (e) => { if (N && (cola.length || subiendo.size) && !vivo) { NUBE.guardar(); e.preventDefault(); } });
 
+const SIN_NOMBRE = 'Pizarra sin título';
+const nombreDeArchivo = () => { const n = document.title.replace(/^• /, '').replace(/ ?— ?Mi Pizarra$/, ''); return n === 'Mi Pizarra' ? '' : n; };
 async function crear(nombre) {
   const estaba = N, paginas = M.doc.pages;
   M.commitEditor(); M.closeGraphPanel();
@@ -606,9 +607,29 @@ async function crear(nombre) {
   abrir(f.id, '', { subir: true, nombre: f.nombre }); N.enlace = f.enlace; N.clave = f.clave; N.limpiarLocal = !estaba;
   return f;
 }
+// Con cuenta todo se guarda solo: si hay algo en pantalla que todavía no está en la cuenta (hecho antes de entrar,
+// un archivo abierto…), se guarda en cuanto la persona hace una pausa. Sin conexión, se reintenta.
+let arrancado = false, guardando = false, esperaAuto = 0, avisoTope = false;
+async function guardarSola() {
+  if (guardando || N || !token || !arrancado || Date.now() < esperaAuto) return;
+  const doc = M.doc; if (!doc.pages.some((p) => p.items.length) || M.act || M.edState || M.gp.it || M.mx.st || subiendo.size) return;
+  guardando = true;
+  try {
+    const f = await pedir('POST', '/api/pizarras', { nombre: nombreDeArchivo() || SIN_NOMBRE });
+    if (N || M.doc !== doc || !token) { if (token) pedir('DELETE', '/api/pizarras/' + f.id).catch(() => {}); return; } // mientras tanto abrió otra
+    abrir(f.id, '', { subir: true, nombre: f.nombre }); N.enlace = f.enlace; N.clave = f.clave; N.limpiarLocal = true;
+    if (lista) ponerLista({ ...lista, mias: [f, ...lista.mias] });
+    toast('Se guarda sola en tu cuenta ✓'); NUBE.alCambiar();
+  } catch (e) {
+    esperaAuto = Date.now() + (e.status === 409 ? 600000 : 15000);
+    if (e.status === 409 && !avisoTope) { avisoTope = true; fallo(e); }
+  } finally { guardando = false; }
+}
+setInterval(guardarSola, 1200);
+
 async function nuevaEnCuenta() {
   try {
-    const f = await pedir('POST', '/api/pizarras', { nombre: 'Pizarra sin título' });
+    const f = await pedir('POST', '/api/pizarras', { nombre: SIN_NOMBRE });
     abrir(f.id); if (N && N.id === f.id) { N.rol = 'dueno'; cerrarPanel(); toast('Pizarra nueva: se guarda sola'); }
   } catch (e) { fallo(e); }
 }
@@ -693,11 +714,11 @@ async function trasEntrar() { const t = tras; tras = null; vista = 'inicio'; if 
 
 // Guarda en la cuenta lo que hay en pantalla; si se pidió compartir, muestra las opciones del enlace.
 async function guardarEnCuenta(compartir) {
+  while (guardando) await new Promise((r) => setTimeout(r, 100));
   if (N) { abrirPanel(); return; }
   if (!token) { tras = compartir ? ACCIONES.compartir : ACCIONES.guardar; abrirPanel(); return; }
   try {
-    const n = document.title.replace(/^• /, '').replace(/ ?— ?Mi Pizarra$/, '');
-    await crear(n && n !== 'Mi Pizarra' ? n : 'Pizarra sin título');
+    guardando = true; try { await crear(nombreDeArchivo() || SIN_NOMBRE); } finally { guardando = false; }
     toast('Guardada en tu cuenta ✓'); abrirPanel();
   } catch (e) { fallo(e); if (e.status === 401) { tras = compartir ? ACCIONES.compartir : ACCIONES.guardar; abrirPanel(); } }
 }
@@ -725,7 +746,6 @@ function pintarPanel(soloGente) {
   if (error) cuerpo.append(el('p', { clase: 'nv-error' }, error), boton('Reintentar', cargarTodo));
   if (!token) { verEntrar(); return; }
   if (!yo) { if (!error) cuerpo.append(el('p', { clase: 'note' }, 'Cargando…')); return; }
-  if (!N) cuerpo.append(el('section', { clase: 'nv-caja' }, el('strong', {}, 'Pizarra de este dispositivo'), el('p', { clase: 'note' }, 'Solo está aquí. Guárdala en tu cuenta para abrirla en cualquier lado y compartirla.'), boton('Guardar en mi cuenta', (e) => ocupando(e.currentTarget, () => guardarEnCuenta(false)), 'pri')));
   cuerpo.append(boton('Ver todas mis pizarras', () => { cerrarPanel(); NUBE.abrirInicio(); }, 'ancho', 'tools'));
   cuerpo.append(el('hr'), el('button', { clase: 'nv-fila', onclick: () => { vista = 'cuenta'; pintarPanel(); } }, el('span', { clase: 'nv-av yo' }, inicial(yo.nombre)), el('span', { clase: 'tx' }, el('b', {}, yo.nombre), el('small', {}, 'Mi cuenta')), el('span', { clase: 'i', icono: 'right' })));
   cuerpo.scrollTop = alto;
@@ -842,6 +862,6 @@ NUBE.arrancar = async () => { // lo llama inicio.js cuando ya está lista su pan
   const h = deHash(), g = leer(K_NUBE);
   if (h) abrir(h.id, h.clave); else if (g && g.id && !tras) abrir(g.id, g.clave); // al volver a abrir la app, sigue donde ibas
   if (token && !yo) cargarYo().catch(() => {});
-  void volvio;
+  arrancado = true; void volvio;
 };
 })();
