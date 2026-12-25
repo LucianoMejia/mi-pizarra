@@ -17,6 +17,9 @@ button.nv-av:active{ transform:scale(0.94); }
 .nv-yo .nv-punto{ position:absolute; right:3px; bottom:4px; width:10px; height:10px; box-shadow:0 0 0 2px var(--panel); }
 .nv-n{ display:none; }
 body.present #nubePanel{ display:none; }
+.nv-av.sigo{ box-shadow:0 0 0 2px var(--panel), 0 0 0 4px var(--accent); }
+#nvSigo{ position:fixed; z-index:15; left:50%; top:72px; transform:translateX(-50%); max-width:calc(100vw - 32px); min-height:36px; padding:0 16px; border-radius:980px; color:#fff; font:600 13.5px/1.2 var(--font-ui); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; box-shadow:var(--shadow-bar); }
+#nvSigo:active{ opacity:.85; }
 
 /* Panel */
 #nubePanel{ z-index:21; }
@@ -82,5 +85,6 @@ body.solo-ver :is(#btnBg, #tools, #btnStyle, #btnAssist, #btnUndo, #btnRedo, #bt
   #nubeBar{ top:calc(8px + env(safe-area-inset-top,0px)); bottom:auto; right:8px; height:42px; padding:2px; }
   .nv-yo{ padding:0 9px; } .nv-yo.con{ padding:0 4px; }
   #nubePanel{ max-height:min(74vh, 640px); }
+  #nvSigo{ top:calc(60px + env(safe-area-inset-top,0px)); }
   .nv-in{ font-size:16px !important; }
 }

@@ -336,6 +336,7 @@ function ponerEstado(m) {
   const primera = !N.listo; miK = m.k; N.rol = m.rol;
   if (!primera && sucio) comparar();
   gente.clear(); for (const q of m.gente) gente.set(q.k, q);
+  ultCur = ''; if (seguido && !gente.has(seguido)) dejarDeSeguir();
   vivas.clear(); espera = [];
   if (!m.paginas.length && N.rol !== 'ver') { // recién creada: sube lo que hay en pantalla
     sombra = new Map(); cola = []; pend.clear(); sucio = true; N.listo = true;
@@ -411,14 +412,15 @@ const LLEGA = {
     if (N.limpiarLocal && !cola.length && !sucio && !subiendo.size) { N.limpiarLocal = false; poner('mi-pizarra-autosave', null); } // ya vive en la cuenta
     pintarEstado(); tGuardar();
   },
-  entra(m) { gente.set(m.quien.k, m.quien); toast(`${m.quien.nombre} entró`); pintarBarra(); pintarPanel(true); },
-  sale(m) { const q = gente.get(m.k); gente.delete(m.k); vivas.delete(m.k); contarVivas(); M.repintar(); pintarBarra(); pintarPanel(true); void q; },
+  entra(m) { gente.set(m.quien.k, m.quien); ultCur = ''; /* que quien llega sepa dónde estoy */ toast(`${m.quien.nombre} entró`); pintarBarra(); pintarPanel(true); },
+  sale(m) { if (seguido === m.k) dejarDeSeguir(); gente.delete(m.k); vivas.delete(m.k); contarVivas(); M.repintar(); pintarBarra(); pintarPanel(true); },
   rol(m) {
     const cambio = N.rol !== m.rol; N.rol = m.rol; N.nombre = m.nombre; M.nombre(N.nombre);
     if (cambio) { aplicarRol(); toast(m.rol === 'ver' ? 'Ahora solo puedes ver esta pizarra' : 'Ahora puedes escribir en esta pizarra'); }
     pintarBarra(); pintarPanel();
   },
-  cur(m) { const q = gente.get(m.k); if (!q || !num(m.x) || !num(m.y)) return; const nueva = q.p !== m.p; q.p = m.p; q.tx = m.x; q.ty = m.y; if (nueva || q.x === undefined) { q.x = m.x; q.y = m.y; } q.t = performance.now(); animar(); },
+  cur(m) { const q = gente.get(m.k); if (!q || !num(m.x) || !num(m.y)) return; q.quieto = !!m.quieto; // aún no ha señalado nada: se sabe qué mira, pero no hay cursor que mostrar
+    if (Array.isArray(m.v) && m.v.length === 4 && m.v.every(num) && m.v[2] > 0 && m.v[3] > 0) q.v = m.v; if (seguido === m.k) { if (m.sigue === miK) dejarDeSeguir(); else setTimeout(irConQuienSigo); } const nueva = q.p !== m.p; q.p = m.p; q.tx = m.x; q.ty = m.y; if (nueva || q.x === undefined) { q.x = m.x; q.y = m.y; } q.t = performance.now(); animar(); },
   viva(m) {
     if (!gente.has(m.k)) return;
     if (m.fin) { vivas.delete(m.k); contarVivas(); M.repintar(); return; }
@@ -443,14 +445,19 @@ function irse(msg) { soltar(true, true); toast(msg); }
 const contarVivas = () => { NUBE.vivas = vivas.size; };
 
 /* ---------- Cada instante: enviar cambios, cursor y trazo en curso ---------- */
-let ultCur = '', vivaMia = null, nViva = 0;
+let ultCur = '', apunto = null, vivaMia = null, nViva = 0;
+const red = (n) => Math.round(n * 10) / 10;
 setInterval(() => {
   if (!N || !N.listo) return;
   if (editable() && (sucio || (gente.size && M.act && MUTAN.includes(M.act.type)))) comparar();
   if (espera.length) vaciarEspera();
   if (!vivo || !gente.size) return;
   const p = M.P();
-  if (M.hover) { const [x, y] = M.toWorld(...M.hover).map((n) => Math.round(n * 10) / 10), c = p.id + x + ',' + y; if (c !== ultCur) { ultCur = c; enviar({ t: 'cur', p: p.id, x, y }); } }
+  // Dónde apunto y qué parte de la pizarra veo (v: esquina, ancho y alto), en medidas de la pizarra: así no depende del zoom ni de la pantalla.
+  const [vx, vy] = M.toWorld(0, 0), [vx2, vy2] = M.toWorld(M.W(), M.H()), v = [vx, vy, vx2 - vx, vy2 - vy].map(red), guia = gente.get(seguido);
+  if (M.hover) apunto = { p: p.id, xy: M.toWorld(...M.hover).map(red) };
+  const [x, y] = apunto && apunto.p === p.id ? apunto.xy : [red(vx + v[2] / 2), red(vy + v[3] / 2)], c = [p.id, x, y, ...v, seguido].join();
+  if (c !== ultCur) { ultCur = c; enviar({ t: 'cur', p: p.id, x, y, v: (guia && guia.v) || v, sigue: seguido, quieto: !apunto }); }
   if (!editable()) return;
   const l = M.act ? M.live : null;
   if (l && l.t !== 'image') {
@@ -477,25 +484,44 @@ function animar() {
 NUBE.encima = (ctx) => {
   if (!gente.size) return;
   const id = M.P().id, W = M.W(), H = M.H();
-  ctx.save(); ctx.font = '600 12px -apple-system,"Segoe UI",system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
+  ctx.save(); const d = M.dpr(); ctx.setTransform(d, 0, 0, d, 0, 0); ctx.font = '600 12px -apple-system,"Segoe UI",system-ui,sans-serif'; ctx.textBaseline = 'middle'; ctx.textAlign = 'left';
   for (const q of gente.values()) {
-    if (q.p !== id || q.x === undefined) continue;
-    const [x, y] = M.toScreen(q.x, q.y); if (x < -20 || y < -20 || x > W + 20 || y > H + 20) continue;
+    if (q.p !== id || q.x === undefined || q.quieto) continue;
+    const [x, y] = M.toScreen(q.x, q.y);
     const c = colorDe(q.k), n = q.nombre.length > 18 ? q.nombre.slice(0, 17) + '…' : q.nombre;
     ctx.fillStyle = c; ctx.strokeStyle = '#fff'; ctx.lineWidth = 1.5; ctx.lineJoin = 'round';
+    if (x < 0 || y < 0 || x > W || y > H) { // está en una parte que no se ve aquí: una flecha en el borde dice hacia dónde
+      const w = ctx.measureText(n).width + 32, bx = clamp(x, 14 + w / 2, W - (W <= 760 ? 64 : 14) - w / 2), by = clamp(y, 80, H - 92);
+      ctx.beginPath(); ctx.roundRect(bx - w / 2, by - 13, w, 26, 13); ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#fff'; ctx.fillText(n, bx - w / 2 + 24, by + 0.5);
+      ctx.save(); ctx.translate(bx - w / 2 + 13, by); ctx.rotate(Math.atan2(y - by, x - bx)); ctx.beginPath(); ctx.moveTo(6, 0); ctx.lineTo(-4, -5); ctx.lineTo(-4, 5); ctx.closePath(); ctx.fill(); ctx.restore();
+      continue;
+    }
     ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 4.5, y + 16); ctx.lineTo(x + 8, y + 9.5); ctx.lineTo(x + 15, y + 8); ctx.closePath(); ctx.fill(); ctx.stroke();
     const w = ctx.measureText(n).width + 16; ctx.beginPath(); ctx.roundRect(x + 12, y + 16, w, 22, 11); ctx.fill(); ctx.fillStyle = '#fff'; ctx.fillText(n, x + 20, y + 27.5);
   }
   ctx.restore();
 };
-function irDonde(q) {
-  const i = M.doc.pages.findIndex((p) => p.id === q.p); if (i < 0) { toast(`${q.nombre} todavía no se ha movido`); return; }
-  if (i !== M.cur) { M.commitEditor(); M.cur = i; M.afterPageChange(); }
-  const p = M.P(), s = p.view ? p.view.s : 1; p.view = { s, x: Math.round(M.W() / 2 - q.tx * s), y: Math.round(M.H() / 2 - q.ty * s) }; M.repintar();
+// Seguir a alguien: mi pantalla muestra la misma parte de la pizarra que la suya, hasta que yo me mueva o escriba.
+let seguido = 0;
+const pildora = document.createElement('button'); pildora.id = 'nvSigo'; pildora.hidden = true; pildora.onclick = () => dejarDeSeguir(); document.body.append(pildora);
+function dejarDeSeguir() { if (!seguido) return; seguido = 0; pildora.hidden = true; pintarBarra(); }
+function seguir(q) {
+  if (seguido === q.k) { dejarDeSeguir(); return; }
+  if (!q.p || q.x === undefined) { toast(`${q.nombre} todavía no se ha movido`); return; }
+  M.commitEditor(); seguido = q.k; pildora.textContent = `Siguiendo a ${q.nombre} · Dejar de seguir`; pildora.style.background = colorDe(q.k); pildora.hidden = false;
+  irConQuienSigo(); pintarBarra();
 }
+function irConQuienSigo() {
+  const q = gente.get(seguido), i = q ? M.doc.pages.findIndex((p) => p.id === q.p) : -1; if (i < 0 || M.act) return;
+  if (i !== M.cur) { M.commitEditor(); M.cur = i; M.afterPageChange(); }
+  const p = M.P(), W = M.W(), H = M.H(), [x, y, w, h] = q.v || [q.tx - W / 2, q.ty - H / 2, W, H], s = clamp(Math.min(W / w, H / h), 0.15, 8);
+  p.view = { s, x: W / 2 - (x + w / 2) * s, y: H / 2 - (y + h / 2) * s }; M.repintar(); M.updateZoomUI();
+}
+for (const t of ['pointerdown', 'wheel']) $('#ov').addEventListener(t, dejarDeSeguir, { capture: true, passive: true });
 
 /* ---------- Abrir, guardar y soltar ---------- */
-function reiniciar() { sombra = new Map(); cola = []; pend = new Map(); espera = []; sucio = false; refs.clear(); imagenes.clear(); gente.clear(); vivas.clear(); NUBE.vivas = 0; vivo = false; reintento = 0; avisoLleno = false; vivaMia = null; ultCur = ''; }
+function reiniciar() { sombra = new Map(); cola = []; pend = new Map(); espera = []; sucio = false; refs.clear(); imagenes.clear(); gente.clear(); vivas.clear(); NUBE.vivas = 0; vivo = false; reintento = 0; avisoLleno = false; vivaMia = null; ultCur = ''; apunto = null; seguido = 0; pildora.hidden = true; }
 function ponerHash() { const h = N ? '#p=' + N.id + (N.rol !== 'dueno' && N.clave ? '.' + N.clave : '') : ''; if (location.hash !== h) history.replaceState(null, '', location.pathname + location.search + h); }
 let tG = 0; const tGuardar = () => { clearTimeout(tG); tG = setTimeout(() => NUBE.activa && NUBE.guardar(), 1200); };
 
@@ -614,7 +640,7 @@ function pintarBarra() {
   const otros = [...gente.values()];
   if (otros.length) {
     const g = el('div', { clase: 'nv-gente' });
-    for (const q of otros.slice(0, 3)) g.append(el('button', { clase: 'nv-av', color: colorDe(q.k), title: `Ir a donde está ${q.nombre}`, onclick: () => irDonde(q) }, inicial(q.nombre)));
+    for (const q of otros.slice(0, 3)) g.append(el('button', { clase: 'nv-av' + (seguido === q.k ? ' sigo' : ''), color: colorDe(q.k), title: (seguido === q.k ? 'Dejar de seguir a ' : 'Seguir a ') + q.nombre, 'aria-pressed': String(seguido === q.k), onclick: () => seguir(q) }, inicial(q.nombre)));
     if (otros.length > 3) g.append(el('button', { clase: 'nv-av mas', title: 'Ver a todos', onclick: () => abrirPanel() }, '+' + (otros.length - 3)));
     barra.append(g);
   }
@@ -689,7 +715,7 @@ function pintarPanel(soloGente) {
 function verGente() {
   const g = el('div', { id: 'nvGente' });
   if (!gente.size) { g.append(el('p', { clase: 'note' }, N && N.enlace ? 'Ahora mismo solo estás tú.' : '')); return g; }
-  for (const q of gente.values()) g.append(el('button', { clase: 'nv-fila', title: 'Ir a donde está', onclick: () => irDonde(q) }, el('span', { clase: 'nv-av', color: colorDe(q.k) }, inicial(q.nombre)), el('span', { clase: 'tx' }, el('b', {}, q.nombre), el('small', {}, q.rol === 'dueno' ? 'Dueño' : q.rol === 'ver' ? 'Mirando' : 'Puede escribir'))));
+  for (const q of gente.values()) g.append(el('button', { clase: 'nv-fila', title: 'Seguir', onclick: () => { cerrarPanel(); if (seguido !== q.k) seguir(q); } }, el('span', { clase: 'nv-av', color: colorDe(q.k) }, inicial(q.nombre)), el('span', { clase: 'tx' }, el('b', {}, q.nombre), el('small', {}, q.rol === 'dueno' ? 'Dueño' : q.rol === 'ver' ? 'Mirando' : 'Puede escribir'))));
   return g;
 }
 function verEsta() {

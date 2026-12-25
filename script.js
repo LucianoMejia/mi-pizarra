@@ -3538,6 +3538,11 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.7.1', items: [
+    ['🎯', 'Trabajo en vivo: el cursor de cada persona ya sale en el lugar exacto, aunque tengan otro zoom u otra pantalla.'],
+    ['👀', 'Toca el círculo de alguien para seguirlo: ves la misma parte de la pizarra que esa persona hasta que te muevas.'],
+    ['➡️', 'Si alguien está en una parte que no ves, una flecha en el borde te dice hacia dónde.']
+  ] },
   { v: '1.7.0', items: [
     ['👤', 'Crea tu cuenta y guarda tus pizarras: entra desde cualquier dispositivo y sigue donde ibas. Se guardan solas.'],
     ['🔗', 'Comparte una pizarra con un enlace y decide si los demás solo la ven o también pueden escribir. No necesitan cuenta.'],
@@ -3901,10 +3906,10 @@ function contexto() {
 
 // Lo que usa nube.js para sincronizar la pizarra.
 const interno = {
-  NUBE, S, FP, BOARDS, BGS, RELOJ, gp, mx, P, W: () => W, H: () => H, ico, toast, clamp, bbox, unionBox, drawSafe, mkPage, migrateErasers,
+  NUBE, S, FP, BOARDS, BGS, RELOJ, gp, mx, P, W: () => W, H: () => H, dpr: () => DPR, ico, toast, clamp, bbox, unionBox, drawSafe, mkPage, migrateErasers,
   get doc() { return doc; }, set doc(d) { doc = d; }, get cur() { return cur; }, set cur(n) { cur = n; },
   get act() { return act; }, get live() { return live; }, get hover() { return hover; }, get edState() { return edState; }, get sinRespaldo() { return sinRespaldo; },
-  toWorld, toScreen, afterPageChange, updatePageUI, updateHistoryUI, updateBgPop, syncColorToBoard, commitEditor, closeGraphPanel, closePops, closeHelp, setTool, autosave, drawOverlay, req,
+  toWorld, toScreen, afterPageChange, updatePageUI, updateZoomUI, updateHistoryUI, updateBgPop, syncColorToBoard, commitEditor, closeGraphPanel, closePops, closeHelp, setTool, autosave, drawOverlay, req,
   nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, repintar() { cacheValid = false; req(); }, loadText
 };
 window.MiPizarra = {
