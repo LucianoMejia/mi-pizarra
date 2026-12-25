@@ -1,0 +1,36 @@
+/* Mi Pizarra — guía de características (guia.js). */
+.gu-portada{ margin-top:52px; padding-top:6px; border-top:1px solid var(--rule); }
+.gu-tit{ display:flex; align-items:baseline; justify-content:space-between; gap:16px; margin:20px 0 16px; } .in-cuerpo .gu-tit h2{ margin:0; } .gu-tit .nv-link{ flex:none; width:auto; margin:0; }
+.gu-carta{ display:flex; flex-direction:column; min-width:0; text-align:left; color:var(--ink); }
+.gu-carta b{ padding:11px 2px 0; font:600 15.5px/1.3 var(--font-ui); } .gu-carta small{ padding:3px 2px 0; font-size:13.5px; line-height:1.42; color:var(--ink-soft); }
+.gu-carta:focus-visible .in-mini{ box-shadow:0 0 0 4px var(--focus); }
+.gu-pagina .in-reja{ grid-template-columns:repeat(auto-fill, minmax(270px, 1fr)); gap:28px 22px; }
+.gu-temas{ position:sticky; top:-14px; z-index:2; display:flex; gap:6px; overflow-x:auto; margin:0 -28px; padding:10px 28px; background:var(--paper); scrollbar-width:none; }
+.gu-temas button{ flex:none; height:36px; padding:0 15px; border-radius:980px; background:var(--fill); color:var(--ink); font:500 14px/1 var(--font-ui); } .gu-temas button:focus-visible{ box-shadow:0 0 0 4px var(--focus); }
+.gu-tema{ scroll-margin-top:44px; } .in-cuerpo .gu-tema h2{ margin-top:30px; } .in-cuerpo .gu-temas + .gu-tema h2{ margin-top:16px; }
+
+#guiaVer{ position:fixed; inset:0; z-index:48; display:grid; place-items:center; padding:20px; background:var(--scrim); animation:in-abre 180ms var(--ease-out); }
+.gu-hoja{ display:grid; grid-template-columns:minmax(0, 1.45fr) minmax(300px, 1fr); width:min(1060px, 100%); max-height:100%; border-radius:var(--radius-lg); background:var(--panel); box-shadow:var(--shadow-pop); overflow:hidden; }
+.gu-foto{ display:grid; place-items:center; padding:22px; background:var(--paper); } .gu-foto img{ display:block; width:100%; height:auto; border-radius:var(--radius-md); box-shadow:0 0 0 .5px var(--rule), var(--shadow); }
+.gu-tx{ display:flex; flex-direction:column; min-height:440px; max-height:calc(100vh - 40px); padding:12px 12px 14px 24px; overflow-y:auto; }
+.gu-tx header{ display:flex; align-items:center; justify-content:space-between; } .gu-tx header small{ font-size:13px; color:var(--ink-soft); }
+.gu-tx h2{ margin:4px 12px 6px 0; font:600 24px/1.2 var(--font-display); letter-spacing:-0.022em; } .gu-tx > p{ margin:0 12px 0 0; font-size:15px; line-height:1.45; color:var(--ink-soft); }
+.gu-pasos{ counter-reset:p; margin:18px 12px 14px 0; padding:0; list-style:none; } .gu-pasos li{ counter-increment:p; position:relative; padding:0 0 12px 34px; font-size:15px; line-height:1.42; }
+.gu-pasos li::before{ content:counter(p); position:absolute; left:0; top:-1px; width:23px; height:23px; display:grid; place-items:center; border-radius:50%; background:var(--fill); font:600 12.5px/1 var(--font-ui); }
+.gu-tx .gu-tecla{ font-size:13.5px; } .gu-tecla kbd{ padding:3px 8px; border-radius:6px; background:var(--fill); color:var(--ink); font:500 12.5px/1 var(--font-ui); }
+.gu-tx footer{ display:flex; align-items:center; gap:4px; margin-top:auto; padding:14px 12px 0 0; } .gu-tx footer span{ min-width:62px; text-align:center; font-size:13px; color:var(--ink-soft); } .gu-tx footer .nv-btn{ margin-left:auto; min-width:120px; } .gu-tx footer .nv-btn span{ min-width:0; color:inherit; font-size:inherit; } .gu-tx footer .ib:first-child{ margin-left:-10px; }
+
+#guiaPaso{ position:fixed; left:14px; bottom:76px; z-index:11; width:290px; max-height:min(420px, calc(100vh - 170px)); overflow-y:auto; padding:8px 8px 14px 16px; border-radius:var(--radius-lg); background:var(--material-strong); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px); box-shadow:var(--shadow-pop); }
+#guiaPaso header{ display:flex; align-items:center; justify-content:space-between; } #guiaPaso b{ font:600 16px/1.3 var(--font-display); } #guiaPaso .gu-pasos{ margin:8px 8px 4px 0; } #guiaPaso li{ font-size:14px; padding-bottom:9px; }
+body:is(.en-inicio, .present) #guiaPaso{ display:none; }
+body:has(#aiPanel.show) #guiaPaso{ left:auto; right:14px; }
+@media (hover:hover) and (pointer:fine){ .gu-carta:hover .in-mini{ transform:translateY(-2px); box-shadow:0 0 0 .5px var(--rule), 0 14px 32px -14px rgba(0,0,0,.3); } }
+@media (max-width: 860px){
+  #guiaVer{ padding:0; place-items:end stretch; } .gu-hoja{ display:block; max-height:92%; overflow-y:auto; border-radius:var(--radius-lg) var(--radius-lg) 0 0; }
+  .gu-foto{ padding:14px 14px 0; background:none; } .gu-tx{ min-height:0; max-height:none; padding:8px 8px calc(14px + env(safe-area-inset-bottom,0px)) 18px; overflow:visible; }
+  .gu-tx footer{ position:sticky; bottom:0; margin-right:0; padding:10px 10px 10px 0; background:var(--panel); }
+}
+@media (max-width: 760px){
+  .gu-pagina .in-reja{ grid-template-columns:repeat(2, minmax(0, 1fr)); gap:22px 14px; } .gu-temas{ top:-10px; margin:0 -16px; padding:10px 16px; } .gu-carta b{ font-size:14.5px; } .gu-carta small{ font-size:12.5px; } .gu-tit{ flex-wrap:wrap; gap:4px 16px; }
+  body:has(#aiPanel.show) #guiaPaso{ display:none; } #guiaPaso{ left:8px; right:8px; bottom:auto; top:calc(58px + env(safe-area-inset-top,0px)); width:auto; max-height:34vh; }
+}

@@ -7,7 +7,7 @@ let sem = 12345; const azar = () => (sem = (sem * 16807) % 2147483647) / 2147483
 const gauss = () => Math.sqrt(-2 * Math.log(azar() + 1e-9)) * Math.cos(2 * Math.PI * azar());
 const LETRAS = [...'0123456789abcdefghijkmnpqrstuvwxyz-()<>,'];
 function leerUji(archivo) {
-  const l = fs.readFileSync(archivo, 'latin1').split(/\r?\n/), m = {}; let s = null;
+  const l = fs.readFileSync(archivo, 'utf8').split(/\r?\n/), m = {}; let s = null;
   for (const r of l) { const w = r.match(/^WORD (\S+) \w+_W(\d+)-/); if (w) { s = { w: +w[2], set: r.split(' ')[2].slice(0, 7), t: [] }; (m[w[1]] ||= []).push(s); continue; } const p = r.match(/^\s+POINTS \d+ # (.*)/); if (p) { const v = p[1].trim().split(/\s+/).map(Number), t = []; for (let i = 0; i < v.length; i += 2) t.push([v[i], v[i + 1]]); s.t.push(t); } }
   return m;
 }

@@ -161,6 +161,10 @@ El servidor está en `servidor/` (Go) y corre como la app `pizarra` de [Mis serv
 
 **Comentarios** (tecla N, o Menú → *Comentar un punto…*): una marca sobre la pizarra con su hilo de respuestas, para corregir o preguntar sin rayar encima. Se marcan como resueltos, se guardan con la pizarra y con el archivo `.pizarra`, y no salen al exportar a PNG o PDF. Quien solo puede ver los lee, pero no escribe.
 
+## Guía de características
+
+En el inicio, **Conoce Mi Pizarra** (o Menú → *Todo lo que puedes hacer*) muestra cada característica con su imagen y los pasos para usarla; **Probar** abre la pizarra con la herramienta lista y los pasos al lado. Los textos están en `guia.js`: al agregar algo nuevo a la app, súmalo ahí. Las imágenes se toman de la app misma con `guia/capturar.js` (arriba del archivo dice cómo).
+
 ## Fórmulas a mano
 
 En **Fórmula** (Q) → *A mano* se escribe con el lápiz y sale en LaTeX; también se pueden seleccionar trazos ya hechos en la pizarra y tocar *Convertir en fórmula*. Todo se lee en el navegador, sin enviar nada y sin internet.

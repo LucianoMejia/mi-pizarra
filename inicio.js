@@ -10,7 +10,7 @@ const $ = (s) => document.querySelector(s);
 const ORDENES = [['mod', 'Recientes primero'], ['nombre', 'Por nombre'], ['creado', 'Por fecha de creación']];
 const K_ORDEN = 'mi-pizarra-orden';
 let orden = A.leer(K_ORDEN, 'mod'), filtro = '', renombrando = '', reloj = 0;
-// Qué parte del inicio se ve: {} (todas), { carpeta }, { papelera } o { versiones: id }. Vive en el historial, así que Atrás vuelve un nivel.
+// Qué parte del inicio se ve: {} (todas), { carpeta }, { papelera }, { versiones: id } o { guia }. Vive en el historial, así que Atrás vuelve un nivel.
 
 const lupa = campo({ type: 'search', placeholder: 'Buscar', 'aria-label': 'Buscar pizarras', oninput: () => { filtro = lupa.value; pintar(); } });
 const buscador = el('label', { clase: 'in-buscar' }, el('span', { clase: 'i', icono: 'search' }), lupa);
@@ -22,7 +22,7 @@ const menu = el('div', { id: 'inMenu', clase: 'pop' });
 document.body.append(pantalla, menu);
 
 /* ---------- Abrir y cerrar ---------- */
-const DETRAS = ['inicio', 'inMenu', 'nubePanel', 'toast', 'modalBg', 'keysPanel', 'whatsNew', 'plantillas'];
+const DETRAS = ['inicio', 'inMenu', 'nubePanel', 'toast', 'modalBg', 'keysPanel', 'whatsNew', 'plantillas', 'guiaVer'];
 function abrirInicio() {
   if (NUBE.enInicio) { pintar(); A.cargarTodo(); return; }
   M.commitEditor(); M.closePops(); M.closeHelp(); M.closeGraphPanel(); A.cerrarPanel(); M.autosave();
@@ -55,7 +55,8 @@ addEventListener('popstate', () => {
   if (!NUBE.enInicio) abrirInicio(); else llegar();
 });
 NUBE.verVersiones = (id) => { abrirInicio(); ir({ versiones: id }); };
-NUBE.abrirInicio = abrirInicio; NUBE.salirAlInicio = salirAlInicio; NUBE.cerrarInicio = cerrarInicio;
+const verGuia = () => { if (donde.guia && NUBE.enInicio) return; if (!NUBE.enInicio) abrirInicio(); ir({ guia: true }); };
+NUBE.verGuia = verGuia; NUBE.abrirInicio = abrirInicio; NUBE.salirAlInicio = salirAlInicio; NUBE.cerrarInicio = cerrarInicio;
 NUBE.alCambiar = () => { if (NUBE.enInicio) pintar(); };
 for (const b of [$('#brand'), $('#btnInicio')]) { b.innerHTML = ico('home') + '<span>Inicio</span>'; b.onclick = salirAlInicio; }
 document.addEventListener('visibilitychange', () => { if (NUBE.enInicio && document.visibilityState === 'visible') A.cargarTodo(); });
@@ -225,15 +226,16 @@ function pintar() {
   const total = l ? l.mias.length + l.compartidas.length : 0;
   if (donde.carpeta && l && !(l.carpetas || []).includes(donde.carpeta)) donde = {}; // la borraron o le cambiaron el nombre
   if (!con && (donde.carpeta || donde.papelera || donde.versiones)) donde = {};
-  buscador.hidden = !total || !!(donde.papelera || donde.versiones);
+  buscador.hidden = !total || !!(donde.papelera || donde.versiones || donde.guia);
   const act = document.activeElement, tenia = act && cuerpo.contains(act) ? (act.closest('[data-id]') || {}).dataset?.id : '', clase = tenia && act.classList[0], y = cuerpo.scrollTop;
   const sel = el('select', { clase: 'in-orden', 'aria-label': 'Ordenar', onchange: () => { orden = sel.value; A.poner(K_ORDEN, orden); pintar(); } }, ORDENES.map(([v, t]) => el('option', { value: v, selected: v === orden }, t)));
   const atras = () => el('button', { clase: 'ib in-atras', title: 'Volver', 'aria-label': 'Volver', icono: 'left', onclick: volver });
-  const nuevo = donde.papelera ? verPapelera(atras()) : donde.versiones ? verVersiones(atras()) : [el('div', { clase: 'in-titulo' }, donde.carpeta ? atras() : null, el('h1', {}, donde.carpeta || 'Mis pizarras'),
+  const nuevo = donde.guia ? [el('div', { clase: 'in-titulo' }, atras(), el('h1', {}, 'Todo lo que puedes hacer')), NUBE.guiaPagina()] : donde.papelera ? verPapelera(atras()) : donde.versiones ? verVersiones(atras()) : [el('div', { clase: 'in-titulo' }, donde.carpeta ? atras() : null, el('h1', {}, donde.carpeta || 'Mis pizarras'),
     donde.carpeta ? el('button', { clase: 'ib', title: 'Opciones de la carpeta', 'aria-label': 'Opciones de la carpeta', 'aria-haspopup': 'menu', icono: 'dots', onclick: (e) => abrirMenu(e.currentTarget, opcionesCarpeta) }) : null, total > 1 ? sel : null, boton('Plantillas', abrirGaleria, '', 'tools'), boton('Nueva pizarra', nueva, 'pri', 'plus'))];
-  if (!con) nuevo.push(el('section', { clase: 'in-aviso' }, el('div', {}, el('strong', {}, 'Guarda tus pizarras en tu cuenta'), el('p', {}, 'Las abres desde cualquier dispositivo, se guardan solas y puedes compartirlas para trabajar en vivo. Es gratis.')), boton('Entrar o crear cuenta', () => NUBE.abrirPanel(), 'pri')));
+  if (donde.guia) { /* no depende de la cuenta */ }
+  else if (!con) nuevo.push(el('section', { clase: 'in-aviso' }, el('div', {}, el('strong', {}, 'Guarda tus pizarras en tu cuenta'), el('p', {}, 'Las abres desde cualquier dispositivo, se guardan solas y puedes compartirlas para trabajar en vivo. Es gratis.')), boton('Entrar o crear cuenta', () => NUBE.abrirPanel(), 'pri')));
   else if (A.error) nuevo.push(el('section', { clase: 'in-aviso' }, el('p', {}, l ? 'Sin conexión: esta es la última lista conocida.' : A.error), boton('Reintentar', () => A.cargarTodo())));
-  const busca = !!filtro.trim(), aparte = donde.papelera || donde.versiones;
+  const busca = !!filtro.trim(), aparte = donde.papelera || donde.versiones || donde.guia;
   const mias = l ? ordenadas(l.mias).filter((p) => busca || (p.carpeta || '') === (donde.carpeta || '')) : [], otras = l && (busca || !donde.carpeta) ? ordenadas(l.compartidas) : [], reja = (h) => el('div', { clase: 'in-reja' }, h);
   if (aparte) { /* ya está armado */ }
   else if (con && !l) { if (!A.error) nuevo.push(reja([0, 1, 2, 3].map(() => el('div', { clase: 'in-carta espera' }, el('div', { clase: 'in-mini' }))))); }
@@ -248,6 +250,7 @@ function pintar() {
     else if (con || !hayLocal) nuevo.push(el('div', { clase: 'in-nada' }, el('span', { clase: 'i', icono: 'pencil' }), el('p', {}, 'Todavía no tienes pizarras. Crea la primera y se guardará sola.')));
     if (otras.length) nuevo.push(el('h2', {}, 'Compartidas conmigo'), reja(otras.map((p) => deCuenta(p, false))));
     if (l && l.papelera && !busca && !donde.carpeta) nuevo.push(el('button', { clase: 'nv-link in-aPapelera', onclick: () => ir({ papelera: true }) }, `Papelera (${l.papelera})`));
+    if (!busca && !donde.carpeta) nuevo.push(NUBE.guiaPortada(verGuia));
   }
   mirar.disconnect(); cuerpo.replaceChildren(...nuevo); cuerpo.scrollTop = y;
   if (donde.versiones) for (const n of cuerpo.querySelectorAll('[data-t]')) if (!fotos.has(donde.versiones + '@' + n.dataset.t)) mirar.observe(n);
@@ -391,8 +394,9 @@ const opcionesApp = () => [
   ['open', 'Abrir archivo .pizarra…', () => { M.openFile(); }],
   ['pdf', 'Abrir PDF como pizarra nueva…', () => { M.abrirPDF(); }],
   ...(NUBE.conCuenta() && hayCarpetas() ? [['open', 'Nueva carpeta…', (r) => nuevaCarpeta(r)], ['trash', 'Papelera', () => { if (!donde.papelera) ir({ papelera: true }); }]] : []),
+  ['help', 'Todo lo que puedes hacer', verGuia],
   ['sparkle', 'Novedades', () => { M.openHistory(); }],
-  ['help', 'Atajos de teclado', () => { M.showHelp(); }],
+  ['tools', 'Atajos de teclado', () => { M.showHelp(); }],
   ['share', 'Recomendar Mi Pizarra', () => { M.shareApp(); }],
   ...(M.isStandalone() ? [] : [['install', 'Instalar Mi Pizarra como app', () => { M.installApp(); }]]),
   ['user', NUBE.conCuenta() ? 'Mi cuenta' : 'Entrar o crear cuenta', () => { NUBE.abrirPanel(NUBE.conCuenta() ? 'cuenta' : 'inicio'); }],

@@ -29,6 +29,7 @@ mx.alAbrir = (o) => { // la llama script.js al abrir «Fórmula»
   trazos = []; fijos.clear(); simbolos = []; elegido = null; pintarFila(); let g = null; try { g = localStorage.getItem(CLAVE); } catch (_) {}
   poner(!o.item && (g === null ? matchMedia('(pointer:coarse)').matches : g === '1'));
 };
+NUBE.formulaAMano = () => { try { localStorage.setItem(CLAVE, '1'); } catch (_) {} M.setTool('math'); toast('Toca el lugar donde va la fórmula'); };
 function medir() { const r = lienzo.getBoundingClientRect(), d = devicePixelRatio || 1; if (!r.width) return; lienzo.width = Math.round(lienzo.clientWidth * d); lienzo.height = Math.round(lienzo.clientHeight * d); pintar(); }
 addEventListener('resize', () => { if (mano && mx.st) medir(); });
 function pintar() {

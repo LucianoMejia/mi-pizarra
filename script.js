@@ -867,9 +867,9 @@ function drawImageItem(ctx, it) {
   const x = Math.min(it.x1, it.x2), y = Math.min(it.y1, it.y2), w = Math.abs(it.x2 - it.x1), h = Math.abs(it.y2 - it.y1);
   const im = getImg(it.src);
   if (it.pdf) { ctx.save(); ctx.shadowColor = 'rgba(0,0,0,.18)'; ctx.shadowBlur = 24; ctx.shadowOffsetY = 6; ctx.fillStyle = '#fff'; ctx.fillRect(x, y, w, h); ctx.restore(); }
-  if (im.complete && im.naturalWidth) ctx.drawImage(im, x, y, w, h);
+  const lista = im.complete && im.naturalWidth; if (lista) ctx.drawImage(im, x, y, w, h);
   if (it.pdf) { ctx.save(); ctx.strokeStyle = 'rgba(0,0,0,.14)'; ctx.lineWidth = 1; ctx.strokeRect(x, y, w, h); ctx.restore(); }
-  else { ctx.save(); ctx.fillStyle = 'rgba(118,118,128,.12)'; ctx.fillRect(x, y, w, h); ctx.restore(); }
+  else if (!lista) { ctx.save(); ctx.fillStyle = 'rgba(118,118,128,.12)'; ctx.fillRect(x, y, w, h); ctx.restore(); } // mientras carga
 }
 function drawImages(ctx, p) { for (const it of p.items) if (it.t === 'image') drawImageItem(ctx, it); }
 // Capa de fondo: imágenes, gráficas y todo lo bloqueado se dibuja debajo de la tinta (la goma no lo borra).
@@ -3464,7 +3464,7 @@ function buildMenu() {
     ['copy', 'Pegar imagen copiada', 'Ctrl+V', () => pasteFromClipboardAPI(true)], null,
     ['image', 'Exportar página como imagen (PNG)', '', exportPNG], ['pdf', 'Exportar esta página a PDF', '', () => exportPDF(true)], ['pdf', 'Exportar todas las páginas a PDF', 'Ctrl+P', () => exportPDF(false)], null,
     ['nota', 'Comentar un punto…', 'N', () => NUBE.comentar()], ['nota', 'Ver los comentarios', '', () => NUBE.verNotas()], null,
-    ['full', 'Pantalla completa', 'F11', toggleFull], ['present', 'Modo presentación (ocultar barras)', 'Tab', togglePresent], ['historial', 'Temporizador…', '', () => NUBE.abrirReloj()], ['help', 'Atajos de teclado', 'F1', showHelp], null,
+    ['full', 'Pantalla completa', 'F11', toggleFull], ['present', 'Modo presentación (ocultar barras)', 'Tab', togglePresent], ['historial', 'Temporizador…', '', () => NUBE.abrirReloj()], ['help', 'Todo lo que puedes hacer', '', () => NUBE.verGuia()], ['tools', 'Atajos de teclado', 'F1', showHelp], null,
     ...(isStandalone() ? [] : [['install', 'Instalar Mi Pizarra como app', '', installApp]]),
     ['share', 'Recomendar Mi Pizarra', '', shareApp],
     ['tools', 'Restablecer barra de herramientas', '', resetBar], ['sparkle', 'Novedades', '', openHistory],
@@ -3711,6 +3711,10 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.14.0', items: [
+    ['📖', 'Guía en el inicio: todas las características con imágenes, cómo se usa cada una y un botón para probarla con los pasos al lado.'],
+    ['🖼️', 'Las imágenes pegadas ya se ven con sus colores exactos: antes quedaban un poco grises.']
+  ] },
   { v: '1.13.0', items: [
     ['✍️', 'Fórmulas a mano: en Fórmula (Q) elige «A mano», escribe con el lápiz y se convierte sola, con fracciones, raíces y exponentes. Si leyó mal un símbolo, tócalo y cámbialo.'],
     ['√', 'También con lo ya escrito: selecciona tus trazos y toca «Convertir en fórmula».']
@@ -4114,7 +4118,8 @@ const interno = {
   get doc() { return doc; }, set doc(d) { doc = d; }, get cur() { return cur; }, set cur(n) { cur = n; },
   get act() { return act; }, get live() { return live; }, get hover() { return hover; }, get edState() { return edState; }, get sinRespaldo() { return sinRespaldo; },
   toWorld, toScreen, afterPageChange, updatePageUI, updateZoomUI, updateHistoryUI, updateBgPop, goPage, cambioNotas() { dirty = true; setTitle(); NUBE.cambio(); clearTimeout(saveTimer); saveTimer = setTimeout(idleSave, 700); req(); }, leerNotas, syncColorToBoard, commitEditor, closeGraphPanel, closePops, closeHelp, setTool, autosave, drawOverlay, req,
-  nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, newDoc, ponerPaginas, miniatura, ficha, exportarOtra, openFile, shareApp, installApp, isStandalone, openHistory, openAbout, showHelp, abrirPDF: () => pdfInput.click(), repintar: req, loadText, cargarFormulas: loadMathJax, trazosAFormula
+  nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, newDoc, ponerPaginas, miniatura, ficha, exportarOtra, openFile, shareApp, installApp, isStandalone, openHistory, openAbout, showHelp, abrirPDF: () => pdfInput.click(), repintar: req, loadText, cargarFormulas: loadMathJax, trazosAFormula,
+  usar(id) { const t = TL[id]; if (!t || !t.toggle) setTool(id); else if (!t.on()) t.run(); }
 };
 window.MiPizarra = {
   interno,
