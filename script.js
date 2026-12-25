@@ -70,6 +70,7 @@ const ICONS = {
   lasso: '<path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/><path d="M5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>',
   sparkle: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
   historial: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5M12 7.5V12l3 2"/>',
+  pausa: '<path d="M9 6v12M15 6v12"/>', seguir: '<path d="M8 5.5v13l10-6.5z"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/>'
 };
 if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
@@ -3017,6 +3018,14 @@ async function openFile() {
   $('#fileInput').click();
 }
 $('#fileInput').addEventListener('change', async (e) => { const f = e.target.files[0]; if (f) { fileHandle = null; loadText(await f.text(), f.name.replace(/\.(pizarra|json)$/i, '')); } e.target.value = ''; });
+// Agrega páginas ya hechas (plantillas): si la página actual está vacía, la reemplazan.
+function ponerPaginas(pags) {
+  if (soloVer() || !pags.length) return;
+  commitEditor(); if (gp.it) closeGraphPanel();
+  for (const p of pags) { const b = unionBox(p.items.filter((i) => !i.er)); if (!b) continue; const s = clamp(Math.min((W - 60) / (b[2] - b[0]), (H - 190) / (b[3] - b[1])), 0.15, 1); p.view = { x: Math.round(W / 2 - ((b[0] + b[2]) / 2) * s), y: Math.round(H / 2 - ((b[1] + b[3]) / 2) * s), s: r2a(s) }; }
+  if (!P().items.length) doc.pages.splice(cur, 1, ...pags); else { doc.pages.splice(cur + 1, 0, ...pags); cur++; }
+  afterPageChange(); changed();
+}
 function newDoc() {
   commitEditor();
   if (NUBE.conCuenta()) { NUBE.nueva(); return; } // en la cuenta no se pierde nada: la actual ya está guardada
@@ -3444,13 +3453,13 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.pop') 
 function buildMenu() {
   const items = [
     ['tools', 'Inicio: todas mis pizarras', '', () => NUBE.salirAlInicio()], ['user', 'Mi cuenta', '', () => NUBE.abrirPanel('cuenta')], ['users', 'Compartir esta pizarra…', '', () => NUBE.guardarEnCuenta(true)], null,
-    ['file', 'Nueva pizarra', '', newDoc], ['open', 'Abrir…', 'Ctrl+O', openFile], ['save', 'Guardar', 'Ctrl+S', () => save(false)],
+    ['file', 'Nueva pizarra', '', newDoc], ['tools', 'Página con plantilla…', '', () => NUBE.plantillas()], ['open', 'Abrir…', 'Ctrl+O', openFile], ['save', 'Guardar', 'Ctrl+S', () => save(false)],
     ['save', 'Guardar como archivo…', 'Ctrl+Mayús+S', () => save(true)], null,
     ['pdf', 'Abrir PDF como páginas…', '', () => pdfInput.click()],
     ['imgadd', 'Insertar imagen desde archivo…', '', () => imgInput.click()],
     ['copy', 'Pegar imagen copiada', 'Ctrl+V', () => pasteFromClipboardAPI(true)], null,
     ['image', 'Exportar página como imagen (PNG)', '', exportPNG], ['pdf', 'Exportar esta página a PDF', '', () => exportPDF(true)], ['pdf', 'Exportar todas las páginas a PDF', 'Ctrl+P', () => exportPDF(false)], null,
-    ['full', 'Pantalla completa', 'F11', toggleFull], ['present', 'Modo presentación (ocultar barras)', 'Tab', togglePresent], ['help', 'Atajos de teclado', 'F1', showHelp], null,
+    ['full', 'Pantalla completa', 'F11', toggleFull], ['present', 'Modo presentación (ocultar barras)', 'Tab', togglePresent], ['historial', 'Temporizador…', '', () => NUBE.abrirReloj()], ['help', 'Atajos de teclado', 'F1', showHelp], null,
     ...(isStandalone() ? [] : [['install', 'Instalar Mi Pizarra como app', '', installApp]]),
     ['share', 'Recomendar Mi Pizarra', '', shareApp],
     ['tools', 'Restablecer barra de herramientas', '', resetBar], ['sparkle', 'Novedades', '', openHistory],
@@ -3689,6 +3698,11 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.11.0', items: [
+    ['🧑‍🏫', 'Modo clase: en una pizarra compartida, haz que todos vean lo que tú ves, decide quién escribe y dale permiso a quien levante la mano.'],
+    ['⏱️', 'Temporizador a la vista (Menú → Temporizador). En una pizarra compartida lo ven todos.'],
+    ['📐', 'Plantillas: planos cartesianos, ejercicio resuelto, planeador, Cornell, mapa mental, horario y más. También puedes usar tus propias pizarras como plantilla.']
+  ] },
   { v: '1.10.0', items: [
     ['🗑️', 'Papelera: lo que borras se queda ahí 30 días y lo recuperas con un toque.'],
     ['⏪', 'Versiones anteriores: mira cómo estaba una pizarra, vuelve a esa versión o ábrela como copia. Se guardan solas.'],
@@ -4080,7 +4094,7 @@ const interno = {
   get doc() { return doc; }, set doc(d) { doc = d; }, get cur() { return cur; }, set cur(n) { cur = n; },
   get act() { return act; }, get live() { return live; }, get hover() { return hover; }, get edState() { return edState; }, get sinRespaldo() { return sinRespaldo; },
   toWorld, toScreen, afterPageChange, updatePageUI, updateZoomUI, updateHistoryUI, updateBgPop, syncColorToBoard, commitEditor, closeGraphPanel, closePops, closeHelp, setTool, autosave, drawOverlay, req,
-  nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, newDoc, miniatura, ficha, exportarOtra, openFile, shareApp, installApp, isStandalone, openHistory, openAbout, showHelp, abrirPDF: () => pdfInput.click(), repintar: req, loadText
+  nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, newDoc, ponerPaginas, miniatura, ficha, exportarOtra, openFile, shareApp, installApp, isStandalone, openHistory, openAbout, showHelp, abrirPDF: () => pdfInput.click(), repintar: req, loadText
 };
 window.MiPizarra = {
   interno,

@@ -37,10 +37,11 @@ func acceso(p Pizarra, uid int64, clave string) string {
 }
 
 func (a *App) ficha(p Pizarra, dueno bool) map[string]any {
-	m := map[string]any{"id": p.ID, "nombre": p.Nombre, "creado": p.Creado, "mod": p.Mod, "paginas": p.Paginas, "enlace": p.Enlace, "clave": p.Clave, "mini": p.Mini, "carpeta": p.Carpeta, "gente": a.salas.Gente(p.ID)}
+	m := map[string]any{"id": p.ID, "nombre": p.Nombre, "creado": p.Creado, "mod": p.Mod, "paginas": p.Paginas, "enlace": p.Enlace, "clave": p.Clave, "mini": p.Mini, "carpeta": p.Carpeta, "plantilla": p.Plantilla, "gente": a.salas.Gente(p.ID)}
 	if !dueno {
 		delete(m, "creado")
 		delete(m, "carpeta")
+		delete(m, "plantilla")
 	}
 	return m
 }
@@ -139,6 +140,7 @@ func (a *App) editarPizarra(w http.ResponseWriter, r *http.Request, u User) {
 	}
 	var b struct {
 		Nombre, Enlace, Carpeta *string
+		Plantilla               *bool
 		Renovar                 bool // enlace nuevo: los anteriores dejan de servir
 	}
 	if !leer(w, r, &b) {
@@ -153,6 +155,9 @@ func (a *App) editarPizarra(w http.ResponseWriter, r *http.Request, u User) {
 		return
 	}
 	p, ok = a.store.EditarPizarra(p.ID, func(x *Pizarra) {
+		if b.Plantilla != nil {
+			x.Plantilla = *b.Plantilla
+		}
 		if b.Carpeta != nil {
 			x.Carpeta = *b.Carpeta
 		}

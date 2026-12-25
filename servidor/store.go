@@ -45,20 +45,21 @@ type Sesion struct {
 }
 
 type Pizarra struct {
-	ID       string `json:"id"`
-	Dueno    int64  `json:"dueno"`
-	Nombre   string `json:"nombre"`
-	Enlace   string `json:"enlace"` // "" (solo el dueño) | "ver" | "editar"
-	Clave    string `json:"clave"`  // parte secreta del enlace; cambiarla invalida los anteriores
-	Creado   int64  `json:"creado"`
-	Mod      int64  `json:"mod"`
-	Paginas  int    `json:"paginas"`
-	BytesDoc int64  `json:"bytes_doc"`
-	BytesImg int64  `json:"bytes_img"`
-	Mini     int64  `json:"mini,omitempty"` // cuándo se hizo la miniatura (0 = no tiene)
-	BytesVer int64  `json:"bytes_ver,omitempty"`
-	Carpeta  string `json:"carpeta,omitempty"` // una de User.Carpetas, o "" si está suelta
-	Borrada  int64  `json:"borrada,omitempty"` // cuándo pasó a la papelera (0 = no está en ella)
+	ID        string `json:"id"`
+	Dueno     int64  `json:"dueno"`
+	Nombre    string `json:"nombre"`
+	Enlace    string `json:"enlace"` // "" (solo el dueño) | "ver" | "editar"
+	Clave     string `json:"clave"`  // parte secreta del enlace; cambiarla invalida los anteriores
+	Creado    int64  `json:"creado"`
+	Mod       int64  `json:"mod"`
+	Paginas   int    `json:"paginas"`
+	BytesDoc  int64  `json:"bytes_doc"`
+	BytesImg  int64  `json:"bytes_img"`
+	Mini      int64  `json:"mini,omitempty"` // cuándo se hizo la miniatura (0 = no tiene)
+	BytesVer  int64  `json:"bytes_ver,omitempty"`
+	Carpeta   string `json:"carpeta,omitempty"`   // una de User.Carpetas, o "" si está suelta
+	Plantilla bool   `json:"plantilla,omitempty"` // sale entre las plantillas de su dueño
+	Borrada   int64  `json:"borrada,omitempty"`   // cuándo pasó a la papelera (0 = no está en ella)
 }
 
 // Compartida recuerda qué pizarras ajenas abrió cada cuenta, y con qué clave.

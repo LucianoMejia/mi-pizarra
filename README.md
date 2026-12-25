@@ -155,7 +155,14 @@ Otros atajos: Ctrl+Z / Ctrl+Y, Supr, Ctrl+C / V / D, Ctrl+A, AvPág / RePág, Ct
 
 Se puede usar sin cuenta, como siempre. Con cuenta (Google, o usuario y contraseña; Facebook, Microsoft y GitHub cuando se configuren) las pizarras se guardan solas y se abren desde cualquier dispositivo. Con cuenta, la app abre en el **inicio**: todas las pizarras con miniatura, para crear, buscar, ordenar, cambiar el nombre, duplicar, exportar, compartir o borrar, y un menú con lo demás (abrir archivos, novedades, instalar…). Se ordenan en **carpetas** (se pueden arrastrar), lo borrado queda 30 días en la **papelera** y cada pizarra guarda sus **versiones anteriores**: una copia cada 10 minutos mientras se escribe y otra antes de un borrado grande; se conservan todas las del último día, una por hora de la última semana y una por día hasta 60 días. En **Compartir** se elige si los demás solo ven o también escriben; quien recibe el enlace no necesita cuenta. Todos ven los trazos y cursores de los demás al momento (una flecha en el borde avisa de quien está fuera de la vista, y tocar su círculo sigue su pantalla), lo hecho sin conexión se envía al volver y Deshacer solo quita lo propio.
 
+**Modo clase** (panel de la cuenta, en una pizarra compartida): el dueño puede hacer que todos vean lo que él ve, dejar que solo él escriba, darle permiso a cada persona (quien mira puede levantar la mano ✋) y poner un temporizador para todos. Si el dueño se va, a los 10 minutos vuelven los permisos del enlace.
+
 El servidor está en `servidor/` (Go) y corre como la app `pizarra` de [Mis servicios](https://github.com/LucianoMejia/mis-servicios). Cada push a `main` que lo cambie publica una Release y Mis servicios la baja sola. Las claves de los proveedores van en el panel, en `apps/pizarra/.env` (ver `servidor/.env.example`), nunca aquí. Pruebas: `cd servidor && go test ./...` y `node tests/asistente.test.js`.
+
+## Plantillas y temporizador
+
+- En el inicio, **Plantillas** crea una pizarra con un formato listo; dentro de una pizarra, Menú → *Página con plantilla…* la agrega como página. Lo impreso está bloqueado: se escribe encima sin dañarlo. Con cuenta, cualquier pizarra puede ser una plantilla propia (tres puntos → *Usar como plantilla*). Para agregar otra a la app, súmala a la lista de `plantillas.js`.
+- **Temporizador**: Menú → *Temporizador…*. Sirve también sin cuenta.
 
 ## Asistente
 

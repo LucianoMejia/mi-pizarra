@@ -15,6 +15,7 @@ import (
 	"math/big"
 	"net/http"
 	"net/http/httptest"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -86,7 +87,7 @@ type cli struct {
 	c *websocket.Conn
 }
 
-func (s *srv) conectar(id, tok, clave string) *cli {
+func (s *srv) conectar(id, tok, clave string, quien ...string) *cli {
 	s.t.Helper()
 	ctx, f := context.WithTimeout(context.Background(), 5*time.Second)
 	defer f()
@@ -97,7 +98,7 @@ func (s *srv) conectar(id, tok, clave string) *cli {
 	c.SetReadLimit(20 << 20)
 	s.t.Cleanup(func() { c.CloseNow() })
 	x := &cli{s.t, c}
-	x.enviar(J{"t": "hola", "token": tok, "clave": clave, "nombre": "Ana"})
+	x.enviar(J{"t": "hola", "token": tok, "clave": clave, "nombre": "Ana", "quien": strings.Join(quien, "")})
 	return x
 }
 
@@ -111,19 +112,19 @@ func (x *cli) enviar(m J) {
 	}
 }
 
-// esperar lee hasta que llegue un mensaje de ese tipo.
-func (x *cli) esperar(tipo string) J {
+// esperar lee hasta que llegue un mensaje de alguno de esos tipos.
+func (x *cli) esperar(tipos ...string) J {
 	x.t.Helper()
 	ctx, f := context.WithTimeout(context.Background(), 5*time.Second)
 	defer f()
 	for {
 		_, b, err := x.c.Read(ctx)
 		if err != nil {
-			x.t.Fatalf("esperando %q: %v", tipo, err)
+			x.t.Fatalf("esperando %q: %v", tipos, err)
 		}
 		var j J
 		json.Unmarshal(b, &j)
-		if j["t"] == tipo {
+		if t, _ := j["t"].(string); slices.Contains(tipos, t) {
 			return j
 		}
 	}

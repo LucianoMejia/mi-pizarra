@@ -1,8 +1,8 @@
 /* Mi Pizarra — service worker: funciona sin internet y se actualiza solo. */
-const VERSION = 'mi-pizarra-v1.10.0';
+const VERSION = 'mi-pizarra-v1.11.0';
 const SHELL = [
-  './', './index.html', './styles.css?v=1.10.0', './script.js?v=1.10.0', './nube.js?v=1.10.0', './nube.css?v=1.10.0', './inicio.js?v=1.10.0', './inicio.css?v=1.10.0', './matematicas.js?v=1.10.0', './ejercicios.js?v=1.10.0', './red-neuronal.js?v=1.10.0', './asistente.js?v=1.10.0', './logo.svg?v=1.10.0',
-  './favicon.ico?v=1.10.0', './icon-180.png?v=1.10.0', './icon-192.png', './icon-512.png', './manifest.webmanifest', './modelo/intenciones.json'
+  './', './index.html', './styles.css?v=1.11.0', './script.js?v=1.11.0', './nube.js?v=1.11.0', './nube.css?v=1.11.0', './clase.js?v=1.11.0', './plantillas.js?v=1.11.0', './inicio.js?v=1.11.0', './inicio.css?v=1.11.0', './matematicas.js?v=1.11.0', './ejercicios.js?v=1.11.0', './red-neuronal.js?v=1.11.0', './asistente.js?v=1.11.0', './logo.svg?v=1.11.0',
+  './favicon.ico?v=1.11.0', './icon-180.png?v=1.11.0', './icon-192.png', './icon-512.png', './manifest.webmanifest', './modelo/intenciones.json'
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

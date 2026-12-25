@@ -17,7 +17,7 @@ const DONDE = ['https://lucianomejia.github.io/mis-pendientes/config.json', 'htt
 
 const leer = (k, d = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
 const poner = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } };
-const K_SESION = 'mi-pizarra-sesion', K_NUBE = 'mi-pizarra-nube', K_NOMBRE = 'mi-pizarra-invitado', K_IDA = 'mi-pizarra-entrar', K_LISTA = 'mi-pizarra-lista';
+const K_SESION = 'mi-pizarra-sesion', K_NUBE = 'mi-pizarra-nube', K_NOMBRE = 'mi-pizarra-invitado', K_IDA = 'mi-pizarra-entrar', K_LISTA = 'mi-pizarra-lista', K_QUIEN = 'mi-pizarra-quien';
 const azar = (n) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const nid = () => azar(9);
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -342,6 +342,7 @@ function ponerEstado(m) {
   const primera = !N.listo; miK = m.k; N.rol = m.rol;
   if (!primera && sucio) comparar();
   gente.clear(); for (const q of m.gente) gente.set(q.k, q);
+  if (m.clase) ponerClase(m.clase);
   ultCur = ''; if (seguido && !gente.has(seguido)) dejarDeSeguir();
   vivas.clear(); espera = [];
   if (!m.paginas.length && N.rol !== 'ver') { // recién creada: sube lo que hay en pantalla
@@ -369,6 +370,7 @@ function ponerEstado(m) {
   vivo = true; reintento = 0;
   for (const b of cola) enviar({ t: 'ops', ...b });
   aplicarRol(); resolverImagenes(); M.repintar(); pintarBarra(); pintarPanel();
+  if (guiaba && NUBE.dirijo() && clase.guia !== miK) dirigir({ guiar: true }); // se cortó mientras dirigía
 }
 // Primera vez que se abre: que lo dibujado se vea completo en esta pantalla.
 function encajar(p) {
@@ -384,6 +386,8 @@ function aplicarRol() {
 }
 
 /* ---------- Conexión ---------- */
+// Para que el dueño no tenga que volver a dar permiso si a un invitado se le corta la conexión.
+function quienSoy() { let q = leer(K_QUIEN); if (!q) poner(K_QUIEN, (q = nid())); return q; }
 async function conectar() {
   clearTimeout(tReintento); if (!N) return;
   const esta = N; pintarEstado();
@@ -393,7 +397,7 @@ async function conectar() {
   catch (_) { if (N === esta) reintentar(); return; }
   if (N !== esta) { w.close(); return; }
   ws = w;
-  w.onopen = () => w.send(JSON.stringify({ t: 'hola', token: token || '', clave: esta.clave || '', nombre: leer(K_NOMBRE, '') }));
+  w.onopen = () => w.send(JSON.stringify({ t: 'hola', token: token || '', clave: esta.clave || '', nombre: leer(K_NOMBRE, ''), quien: quienSoy() }));
   w.onmessage = (e) => { if (ws !== w || N !== esta) return; let m; try { m = JSON.parse(e.data); } catch (_) { return; } const f = LLEGA[m.t]; if (f) f(m); };
   w.onclose = () => { if (ws !== w) return; ws = null; vivo = false; gente.clear(); vivas.clear(); NUBE.vivas = 0; M.repintar(); pintarBarra(); reintentar(); };
 }
@@ -419,9 +423,15 @@ const LLEGA = {
     pintarEstado(); tGuardar(); programarMini();
   },
   entra(m) { gente.set(m.quien.k, m.quien); ultCur = ''; /* que quien llega sepa dónde estoy */ toast(`${m.quien.nombre} entró`); pintarBarra(); pintarPanel(true); },
+  quien(m) {
+    const q = gente.get(m.quien.k); if (!q) return;
+    if (m.quien.mano && !q.mano && NUBE.dirijo()) toast(`✋ ${q.nombre} quiere escribir`);
+    Object.assign(q, m.quien); pintarBarra(); if (NUBE.dirijo()) pintarPanel(); else pintarPanel(true);
+  },
+  clase(m) { ponerClase(m.clase); pintarBarra(); pintarPanel(); },
   sale(m) { if (seguido === m.k) dejarDeSeguir(); gente.delete(m.k); vivas.delete(m.k); contarVivas(); M.repintar(); pintarBarra(); pintarPanel(true); },
   rol(m) {
-    const cambio = N.rol !== m.rol; N.rol = m.rol; N.nombre = m.nombre; M.nombre(N.nombre);
+    const cambio = N.rol !== m.rol; N.rol = m.rol; if (m.rol !== 'ver') pedi = false; N.nombre = m.nombre; M.nombre(N.nombre);
     if (cambio) { aplicarRol(); toast(m.rol === 'ver' ? 'Ahora solo puedes ver esta pizarra' : 'Ahora puedes escribir en esta pizarra'); }
     pintarBarra(); pintarPanel();
   },
@@ -510,16 +520,36 @@ NUBE.encima = (ctx) => {
 };
 // Seguir a alguien: mi pantalla muestra la misma parte de la pizarra que la suya, hasta que yo me mueva o escriba.
 let seguido = 0;
-const pildora = document.createElement('button'); pildora.id = 'nvSigo'; pildora.hidden = true; pildora.onclick = () => dejarDeSeguir(); document.body.append(pildora);
-function dejarDeSeguir() { if (!seguido) return; seguido = 0; pildora.hidden = true; pintarBarra(); }
+// Modo clase (servidor/clase.go): a quién ven todos, si solo escribe el dueño y el temporizador.
+let clase = null, guiaba = false, pedi = false;
+const esGuia = () => !!clase && clase.guia !== 0 && clase.guia !== miK && gente.has(clase.guia);
+NUBE.enClase = () => !!N && !!clase; NUBE.dirijo = () => !!N && vivo && !!clase && N.rol === 'dueno';
+function dirigir(c) { if ('guiar' in c) guiaba = c.guiar; enviar({ t: 'clase', ...c }); }
+NUBE.dirigir = dirigir;
+function ponerClase(c) {
+  const antes = clase; clase = c;
+  if (NUBE.reloj && (antes ? antes.fin : 0) !== c.fin) NUBE.reloj(c.fin && Date.now() + c.fin - c.ahora);
+  if (c.guia !== (antes ? antes.guia : 0)) {
+    if (antes && seguido && seguido === antes.guia) dejarDeSeguir();
+    if (esGuia()) empezarASeguir(gente.get(c.guia));
+  }
+  pintarPildora();
+}
+function pintarPildora() {
+  const g = esGuia() ? gente.get(clase.guia) : null, q = gente.get(seguido) || g; pildora.hidden = !q; if (!q) return;
+  pildora.style.background = colorDe(q.k);
+  pildora.textContent = !seguido ? `Volver con ${q.nombre}` : q === g ? `${q.nombre} dirige la clase` : `Siguiendo a ${q.nombre} · Dejar de seguir`;
+}
+const pildora = document.createElement('button'); pildora.id = 'nvSigo'; pildora.hidden = true; pildora.onclick = () => { if (seguido) dejarDeSeguir(); else if (esGuia()) empezarASeguir(gente.get(clase.guia)); }; document.body.append(pildora);
+function dejarDeSeguir() { if (!seguido) return; seguido = 0; pintarPildora(); pintarBarra(); }
 function seguir(q) {
   if (seguido === q.k) { dejarDeSeguir(); return; }
   if (!q.p || q.x === undefined) { toast(`${q.nombre} todavía no se ha movido`); return; }
-  M.commitEditor(); seguido = q.k; pildora.textContent = `Siguiendo a ${q.nombre} · Dejar de seguir`; pildora.style.background = colorDe(q.k); pildora.hidden = false;
-  irConQuienSigo(); pintarBarra();
+  empezarASeguir(q);
 }
+function empezarASeguir(q) { M.commitEditor(); seguido = q.k; pintarPildora(); irConQuienSigo(); pintarBarra(); }
 function irConQuienSigo() {
-  const q = gente.get(seguido), i = q ? M.doc.pages.findIndex((p) => p.id === q.p) : -1; if (i < 0 || M.act) return;
+  const q = gente.get(seguido), i = q ? M.doc.pages.findIndex((p) => p.id === q.p) : -1; if (i < 0 || M.act || q.x === undefined) return;
   if (i !== M.cur) { M.commitEditor(); M.cur = i; M.afterPageChange(); }
   const p = M.P(), W = M.W(), H = M.H(), [x, y, w, h] = q.v || [q.tx - W / 2, q.ty - H / 2, W, H], s = clamp(Math.min(W / w, H / h), 0.15, 8);
   p.view = { s, x: W / 2 - (x + w / 2) * s, y: H / 2 - (y + h / 2) * s }; M.repintar(); M.updateZoomUI();
@@ -527,7 +557,7 @@ function irConQuienSigo() {
 for (const t of ['pointerdown', 'wheel']) $('#ov').addEventListener(t, dejarDeSeguir, { capture: true, passive: true });
 
 /* ---------- Abrir, guardar y soltar ---------- */
-function reiniciar() { sombra = new Map(); cola = []; pend = new Map(); espera = []; sucio = false; refs.clear(); imagenes.clear(); gente.clear(); vivas.clear(); NUBE.vivas = 0; vivo = false; reintento = 0; avisoLleno = false; vivaMia = null; ultCur = ''; faltaMini = false; apunto = null; seguido = 0; pildora.hidden = true; }
+function reiniciar() { sombra = new Map(); cola = []; pend = new Map(); espera = []; sucio = false; refs.clear(); imagenes.clear(); gente.clear(); vivas.clear(); NUBE.vivas = 0; vivo = false; reintento = 0; avisoLleno = false; vivaMia = null; ultCur = ''; faltaMini = false; apunto = null; seguido = 0; pildora.hidden = true; if (clase && clase.fin && NUBE.reloj) NUBE.reloj(0); clase = null; guiaba = pedi = false; }
 function ponerHash() { const h = N && !NUBE.enInicio ? '#p=' + N.id + (N.rol !== 'dueno' && N.clave ? '.' + N.clave : '') : ''; if (location.hash !== h) history.replaceState(history.state, '', location.pathname + location.search + h); }
 // La copia de este dispositivo: con mucho dibujado cuesta más, así que se hace menos seguido (y siempre al salir).
 let tG = 0, costoCopia = 0;
@@ -689,20 +719,24 @@ function pintarEstado() {
   document.querySelectorAll('.nv-punto').forEach((p) => { p.className = 'nv-punto ' + c; });
   const e = $('#nvEstado'); if (e) e.textContent = t;
 }
+function levantar() { pedi = !pedi; enviar({ t: 'mano', arriba: pedi }); toast(pedi ? 'Le avisamos a quien dirige la clase' : 'Bajaste la mano'); pintarBarra(); }
 function pintarBarra() {
   barra.textContent = '';
   const otros = [...gente.values()];
   if (otros.length) {
     const g = el('div', { clase: 'nv-gente' });
-    for (const q of otros.slice(0, 3)) g.append(el('button', { clase: 'nv-av' + (seguido === q.k ? ' sigo' : ''), color: colorDe(q.k), title: (seguido === q.k ? 'Dejar de seguir a ' : 'Seguir a ') + q.nombre, 'aria-pressed': String(seguido === q.k), onclick: () => seguir(q) }, inicial(q.nombre)));
+    for (const q of otros.slice(0, 3)) g.append(el('button', { clase: 'nv-av' + (seguido === q.k ? ' sigo' : ''), color: colorDe(q.k), title: (q.mano ? '✋ Quiere escribir. ' : '') + (seguido === q.k ? 'Dejar de seguir a ' : 'Seguir a ') + q.nombre, 'aria-pressed': String(seguido === q.k), onclick: () => seguir(q) }, q.mano ? '✋' : inicial(q.nombre)));
     if (otros.length > 3) g.append(el('button', { clase: 'nv-av mas', title: 'Ver a todos', onclick: () => abrirPanel() }, '+' + (otros.length - 3)));
     barra.append(g);
   }
-  barra.append(el('button', { clase: 'nv-comp', title: 'Compartir esta pizarra', onclick: () => NUBE.guardarEnCuenta(true) }, el('span', { clase: 'i', icono: 'users' }), el('span', {}, 'Compartir')));
+  const hayDueno = otros.some((q) => q.rol === 'dueno');
+  if (N && vivo && clase && N.rol === 'ver' && hayDueno) barra.append(el('button', { clase: 'nv-comp nv-mano' + (pedi ? ' on' : ''), title: pedi ? 'Bajar la mano' : 'Pedir permiso para escribir', 'aria-pressed': String(pedi), onclick: levantar }, el('span', { clase: 'e' }, '✋'), el('span', {}, pedi ? 'Mano arriba' : 'Pedir escribir')));
+  else barra.append(el('button', { clase: 'nv-comp', title: 'Compartir esta pizarra', onclick: () => NUBE.guardarEnCuenta(true) }, el('span', { clase: 'i', icono: 'users' }), el('span', {}, 'Compartir')));
   const b = el('button', { clase: 'nv-yo' + (yo ? ' con' : ''), title: yo ? 'Mis pizarras y mi cuenta' : 'Entrar o crear tu cuenta', 'aria-label': yo ? 'Mis pizarras y mi cuenta' : 'Entrar o crear tu cuenta', onclick: () => (panel.classList.contains('show') ? cerrarPanel() : abrirPanel()) });
   if (yo) b.append(el('span', { clase: 'nv-av yo' }, inicial(yo.nombre))); else b.append(el('span', { clase: 'i', icono: 'user' }), el('span', { clase: 'tx' }, 'Entrar'));
   if (N) b.append(el('i', { clase: 'nv-punto' }));
-  if (otros.length) b.append(el('b', { clase: 'nv-n' }, String(otros.length + 1)));
+  const manos = NUBE.dirijo() ? otros.filter((q) => q.mano).length : 0;
+  if (otros.length) b.append(el('b', { clase: 'nv-n' + (manos ? ' mano' : '') }, manos ? '✋' : String(otros.length + 1)));
   barra.append(b); pintarEstado(); NUBE.alCambiar();
 }
 
@@ -770,8 +804,18 @@ function pintarPanel(soloGente) {
 function verGente() {
   const g = el('div', { id: 'nvGente' });
   if (!gente.size) { g.append(el('p', { clase: 'note' }, N && N.enlace ? 'Ahora mismo solo estás tú.' : '')); return g; }
-  for (const q of gente.values()) g.append(el('button', { clase: 'nv-fila', title: 'Seguir', onclick: () => { cerrarPanel(); if (seguido !== q.k) seguir(q); } }, el('span', { clase: 'nv-av', color: colorDe(q.k) }, inicial(q.nombre)), el('span', { clase: 'tx' }, el('b', {}, q.nombre), el('small', {}, q.rol === 'dueno' ? 'Dueño' : q.rol === 'ver' ? 'Mirando' : 'Puede escribir'))));
+  const dirijo = NUBE.dirijo();
+  for (const q of [...gente.values()].sort((a, b) => (b.mano ? 1 : 0) - (a.mano ? 1 : 0))) g.append(el('div', { clase: 'nv-item' }, el('button', { clase: 'nv-fila', title: 'Seguir', onclick: () => { cerrarPanel(); if (seguido !== q.k) seguir(q); } }, el('span', { clase: 'nv-av', color: colorDe(q.k) }, inicial(q.nombre)), el('span', { clase: 'tx' }, el('b', {}, q.nombre), el('small', {}, q.mano ? '✋ Quiere escribir' : q.rol === 'dueno' ? 'Dueño' : q.rol === 'ver' ? 'Mirando' : 'Puede escribir'))),
+    dirijo && q.rol !== 'dueno' ? boton(q.rol === 'ver' ? 'Dejar escribir' : 'Solo mirar', () => dirigir({ a: q.k, puede: q.rol === 'ver' }), 'chico' + (q.mano ? ' pri' : '')) : null));
   return g;
+}
+function verClase() {
+  const llave = (txt, nota, on, f) => el('button', { clase: 'nv-llave', role: 'switch', 'aria-checked': String(on), onclick: f }, el('span', { clase: 'tx' }, el('b', {}, txt), el('small', {}, nota)), el('i'));
+  const guio = clase.guia === miK;
+  return el('div', { clase: 'nv-clase' }, el('h4', {}, 'Modo clase'),
+    llave('Que todos vean lo que yo veo', guio ? 'Te acompañan de página en página' : 'Los lleva a tu parte de la pizarra', guio, () => dirigir({ guiar: !guio })),
+    llave('Solo yo puedo escribir', clase.soloYo ? 'Abajo le das permiso a quien quieras' : 'Los demás miran hasta que los dejes', clase.soloYo, () => dirigir({ soloYo: !clase.soloYo })),
+    boton('Temporizador para todos', () => NUBE.abrirReloj(), '', 'historial'));
 }
 function verEsta() {
   const s = el('section', { clase: 'nv-caja' }), dueno = N.rol === 'dueno';
@@ -792,6 +836,7 @@ function verEsta() {
         el('button', { clase: 'nv-link', onclick: () => confirm('El enlace actual dejará de funcionar y saldrán las personas que entraron con él. ¿Crear uno nuevo?') && cambiar({ renovar: true }) }, 'Crear un enlace nuevo'));
     }
   }
+  if (NUBE.dirijo() && (N.enlace || gente.size)) s.append(verClase());
   if (dueno && lista && lista.carpetas) s.append(el('div', { clase: 'nv-dos' }, boton('Versiones anteriores', () => { cerrarPanel(); NUBE.verVersiones(N.id); }, '', 'historial')));
   s.append(verGente());
   if (!token) {

@@ -16,6 +16,7 @@
 *{ box-sizing:border-box; }
 [hidden]{ display:none !important; }
 
+html{ overflow:hidden; overflow:clip; }
 body{
   --paper:#F5F5F7;
   --panel:#FFFFFF;
@@ -37,7 +38,7 @@ body{
   --accent-text: var(--accent);
   --accent-fill: color-mix(in srgb, var(--accent) 14%, transparent);
 
-  margin:0; height:100vh; height:100dvh; overflow:hidden;
+  margin:0; height:100vh; height:100dvh; overflow:hidden; overflow:clip; position:relative;
   background:var(--paper); color:var(--ink);
   font: 400 15px/1.47 var(--font-ui); letter-spacing:-0.009em;
   -webkit-font-smoothing:antialiased; -moz-osx-font-smoothing:grayscale;

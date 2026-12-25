@@ -75,7 +75,10 @@ type Con struct {
 	UID    int64
 	Clave  string
 	Nombre string
-	Rol    string
+	Quien  string // lo manda la página de un invitado, para reconocerlo si se le corta la conexión
+	Base   string // lo que permite el enlace
+	Rol    string // lo que puede hacer ahora (ver clase.go)
+	Mano   bool
 }
 
 type Sala struct {
@@ -88,6 +91,7 @@ type Sala struct {
 	sucio   bool
 	borrada bool
 	nextK   int64
+	clase   Clase
 	texto   []byte // las páginas en JSON; nil si algo cambió desde que se armó
 
 	carga    sync.Once
@@ -155,6 +159,7 @@ func (ss *Salas) entrar(id string, c *Con) (*Sala, error) {
 	s.nextK++
 	c.K = s.nextK
 	s.cons[c] = true
+	c.Rol = s.rolDe(c)
 	c.mandar(s.estado(c))
 	s.difundir(map[string]any{"t": "entra", "quien": persona(c)}, c)
 	return s, nil
@@ -196,7 +201,7 @@ func (s *Sala) cargarDoc(b []byte) error {
 var errLlena = errors.New("llena")
 
 func persona(c *Con) map[string]any {
-	return map[string]any{"k": c.K, "nombre": c.Nombre, "rol": c.Rol, "cuenta": c.UID != 0}
+	return map[string]any{"k": c.K, "nombre": c.Nombre, "rol": c.Rol, "cuenta": c.UID != 0, "mano": c.Mano}
 }
 
 // listado ordena páginas y elementos. Con s.mu tomado.
@@ -257,7 +262,7 @@ func (s *Sala) estado(c *Con) []byte {
 			gente = append(gente, persona(o))
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"t": "estado", "k": c.K, "rol": c.Rol, "gente": gente})
+	b, _ := json.Marshal(map[string]any{"t": "estado", "k": c.K, "rol": c.Rol, "gente": gente, "clase": s.verClase()})
 	return conPaginas(b, s.enTexto())
 }
 
@@ -305,6 +310,10 @@ func (s *Sala) salir(c *Con) {
 	if s.cons[c] {
 		delete(s.cons, c)
 		s.difundir(map[string]any{"t": "sale", "k": c.K}, nil)
+		if s.clase.guia == c.K {
+			s.clase.guia = 0
+			s.avisarClase()
+		}
 	}
 }
 
@@ -434,6 +443,7 @@ func (ss *Salas) todas() []*Sala {
 
 func (ss *Salas) GuardarTodo() {
 	for _, s := range ss.todas() {
+		s.revisarClase(func() string { p, _ := ss.app.store.Pizarra(s.id); return p.Nombre }, time.Now())
 		if err := ss.guardar(s); err != nil {
 			logf("No se pudo guardar la pizarra %s: %v", s.id, err)
 			continue
@@ -532,15 +542,19 @@ func (ss *Salas) Permisos(p Pizarra) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for c := range s.cons {
-		rol := acceso(p, c.UID, c.Clave)
-		if rol == "" {
+		c.Base = acceso(p, c.UID, c.Clave)
+		if c.Base == "" {
 			b, _ := json.Marshal(map[string]any{"t": "fuera"})
 			c.mandar(b)
 			delete(s.cons, c)
 			s.difundir(map[string]any{"t": "sale", "k": c.K}, nil)
 			continue
 		}
-		c.Rol = rol
+		rol := s.rolDe(c)
+		if rol != c.Rol {
+			c.Rol = rol
+			s.difundir(map[string]any{"t": "quien", "quien": persona(c)}, c)
+		}
 		b, _ := json.Marshal(map[string]any{"t": "rol", "rol": rol, "nombre": p.Nombre})
 		c.mandar(b)
 	}
@@ -587,6 +601,15 @@ type mensaje struct {
 	N      int64  `json:"n"`
 	Ops    []Op   `json:"ops"`
 	K      any    `json:"k"` // lo pone el servidor; de una página no se acepta
+	Quien  string `json:"quien"`
+
+	// Modo clase (clase.go)
+	Guiar  *bool  `json:"guiar"`
+	SoloYo *bool  `json:"soloYo"`
+	A      int64  `json:"a"`
+	Puede  *bool  `json:"puede"`
+	Seg    *int64 `json:"seg"`
+	Arriba bool   `json:"arriba"`
 }
 
 func (a *App) ws(w http.ResponseWriter, r *http.Request) {
@@ -633,7 +656,10 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	c := &Con{c: ws, out: make(chan []byte, 256), cerrar: cancel, UID: u.ID, Clave: h.Clave, Rol: rol, Nombre: u.Nombre}
+	c := &Con{c: ws, out: make(chan []byte, 256), cerrar: cancel, UID: u.ID, Clave: h.Clave, Base: rol, Rol: rol, Nombre: u.Nombre}
+	if idRe.MatchString(h.Quien) {
+		c.Quien = h.Quien
+	}
 	if !conCuenta {
 		if c.Nombre = limpiar(h.Nombre, 40); c.Nombre == "" {
 			c.Nombre = "Invitado"
@@ -704,6 +730,16 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 				return
 			}
 			s.ops(c, m.N, m.Ops)
+		case "clase", "mano":
+			if fichas < 0 {
+				continue
+			}
+			if m.T == "mano" {
+				s.mano(c, m.Arriba)
+			} else {
+				p, _ := a.store.Pizarra(p.ID)
+				s.dirigir(c, m, p.Nombre)
+			}
 		case "cur", "viva":
 			if fichas < 0 || len(b) > 64<<10 {
 				continue
