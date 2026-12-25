@@ -69,6 +69,7 @@ const ICONS = {
   spot: '<circle cx="12" cy="12" r="3"/><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2"/>',
   lasso: '<path d="M7 22a5 5 0 0 1-2-4"/><path d="M3.3 14A6.8 6.8 0 0 1 2 10c0-4.4 4.5-8 10-8s10 3.6 10 8-4.5 8-10 8a12 12 0 0 1-5-1"/><path d="M5 18a2 2 0 1 0 0-4 2 2 0 0 0 0 4z"/>',
   sparkle: '<path d="M12 3l1.8 4.7L18.5 9.5l-4.7 1.8L12 16l-1.8-4.7L5.5 9.5l4.7-1.8z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/>',
+  historial: '<path d="M3.5 12a8.5 8.5 0 1 0 2.6-6.1L3.5 8.5"/><path d="M3.5 3.5v5h5M12 7.5V12l3 2"/>',
   help: '<circle cx="12" cy="12" r="9"/><path d="M9.5 9a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.7M12 17h.01"/>'
 };
 if (typeof CanvasRenderingContext2D !== 'undefined' && !CanvasRenderingContext2D.prototype.roundRect) {
@@ -3688,6 +3689,11 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.10.0', items: [
+    ['🗑️', 'Papelera: lo que borras se queda ahí 30 días y lo recuperas con un toque.'],
+    ['⏪', 'Versiones anteriores: mira cómo estaba una pizarra, vuelve a esa versión o ábrela como copia. Se guardan solas.'],
+    ['📁', 'Carpetas para ordenar tus pizarras por materia, grupo o lo que quieras. En computador, arrastra una pizarra a la carpeta.']
+  ] },
   { v: '1.9.0', items: [
     ['⚡', 'Mucho más rápida con pizarras muy llenas: mover, escribir, borrar, deshacer y trabajar en vivo ya no se traban con miles de trazos.'],
     ['📤', 'Desde el inicio puedes exportar cualquier pizarra a PDF, imagen o archivo, sin abrirla.'],

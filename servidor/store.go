@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
@@ -17,6 +18,7 @@ Sin base de datos: todo vive en memoria y se guarda en archivos con escritura at
 	data/core.json                      cuentas, sesiones y la ficha de cada pizarra
 	data/pizarras/<id>/doc.json         páginas y elementos
 	data/pizarras/<id>/archivos/<hash>  imágenes (el nombre es su SHA-256)
+	data/pizarras/<id>/versiones/       copias anteriores (ver versiones.go)
 */
 
 type Identidad struct {
@@ -32,6 +34,7 @@ type User struct {
 	Clave       string      `json:"clave,omitempty"`
 	Identidades []Identidad `json:"identidades,omitempty"`
 	Creado      int64       `json:"creado"`
+	Carpetas    []string    `json:"carpetas,omitempty"`
 }
 
 type Sesion struct {
@@ -53,6 +56,9 @@ type Pizarra struct {
 	BytesDoc int64  `json:"bytes_doc"`
 	BytesImg int64  `json:"bytes_img"`
 	Mini     int64  `json:"mini,omitempty"` // cuándo se hizo la miniatura (0 = no tiene)
+	BytesVer int64  `json:"bytes_ver,omitempty"`
+	Carpeta  string `json:"carpeta,omitempty"` // una de User.Carpetas, o "" si está suelta
+	Borrada  int64  `json:"borrada,omitempty"` // cuándo pasó a la papelera (0 = no está en ella)
 }
 
 // Compartida recuerda qué pizarras ajenas abrió cada cuenta, y con qué clave.
@@ -83,7 +89,11 @@ type Store struct {
 	saveMu      sync.Mutex
 }
 
-var ErrExiste = errors.New("ya existe")
+var (
+	ErrExiste   = errors.New("ya existe")
+	errNoExiste = errors.New("no existe")
+	errMuchas   = errors.New("demasiadas")
+)
 
 func OpenStore(dir string) (*Store, error) {
 	if err := os.MkdirAll(filepath.Join(dir, "pizarras"), 0o700); err != nil {
@@ -173,6 +183,7 @@ func (s *Store) Flush() error {
 func copiaUser(u *User) User {
 	c := *u
 	c.Identidades = append([]Identidad(nil), u.Identidades...)
+	c.Carpetas = append([]string(nil), u.Carpetas...)
 	return c
 }
 
@@ -333,7 +344,17 @@ func (s *Store) BorrarSesiones(quitar func(*Sesion) bool) {
 
 /* ---------- pizarras ---------- */
 
+// Pizarra da una pizarra en uso; para las de la papelera es como si no existiera.
 func (s *Store) Pizarra(id string) (Pizarra, bool) {
+	p, ok := s.Cualquiera(id)
+	if !ok || p.Borrada != 0 {
+		return Pizarra{}, false
+	}
+	return p, true
+}
+
+// Cualquiera incluye las que están en la papelera.
+func (s *Store) Cualquiera(id string) (Pizarra, bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if p := s.pizarras[id]; p != nil {
@@ -342,17 +363,21 @@ func (s *Store) Pizarra(id string) (Pizarra, bool) {
 	return Pizarra{}, false
 }
 
-func (s *Store) CrearPizarra(uid int64, nombre string, max int) (Pizarra, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	n := 0
+// enUso cuenta las de una cuenta que no están en la papelera. Con s.mu tomado.
+func (s *Store) enUso(uid int64) (n int) {
 	for _, p := range s.pizarras {
-		if p.Dueno == uid {
+		if p.Dueno == uid && p.Borrada == 0 {
 			n++
 		}
 	}
-	if n >= max {
-		return Pizarra{}, errors.New("demasiadas")
+	return
+}
+
+func (s *Store) CrearPizarra(uid int64, nombre string, max int) (Pizarra, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.enUso(uid) >= max {
+		return Pizarra{}, errMuchas
 	}
 	p := &Pizarra{ID: randomToken(12), Dueno: uid, Nombre: nombre, Clave: randomToken(9), Creado: nowMs(), Mod: nowMs()}
 	s.pizarras[p.ID] = p
@@ -377,6 +402,107 @@ func (s *Store) BorrarPizarra(id string) {
 	defer s.mu.Unlock()
 	delete(s.pizarras, id)
 	s.filtrarCompartidas(func(c *Compartida) bool { return c.Pizarra != id })
+	s.sucio = true
+}
+
+/* ---------- papelera ---------- */
+
+func (s *Store) Papelera(uid int64) (l []Pizarra) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range s.pizarras {
+		if p.Dueno == uid && p.Borrada != 0 {
+			l = append(l, *p)
+		}
+	}
+	sort.Slice(l, func(i, j int) bool { return l[i].Borrada > l[j].Borrada })
+	return
+}
+
+func (s *Store) Recuperar(uid int64, id string, max int) (Pizarra, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	p := s.pizarras[id]
+	if p == nil || p.Dueno != uid || p.Borrada == 0 {
+		return Pizarra{}, errNoExiste
+	}
+	if s.enUso(uid) >= max {
+		return Pizarra{}, errMuchas
+	}
+	p.Borrada, s.sucio = 0, true
+	return *p, nil
+}
+
+// Vaciar quita para siempre las de la papelera que cumplan la condición; devuelve sus ids para borrar los archivos.
+func (s *Store) Vaciar(cual func(Pizarra) bool) (ids []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for id, p := range s.pizarras {
+		if p.Borrada != 0 && cual(*p) {
+			ids = append(ids, id)
+			delete(s.pizarras, id)
+		}
+	}
+	if len(ids) > 0 {
+		s.filtrarCompartidas(func(c *Compartida) bool { return s.pizarras[c.Pizarra] != nil })
+		s.sucio = true
+	}
+	return
+}
+
+/* ---------- carpetas ---------- */
+
+func (s *Store) CrearCarpeta(uid int64, n string, max int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.users[uid]
+	if u == nil {
+		return errNoExiste
+	}
+	if tieneCarpeta(u, n) {
+		return ErrExiste
+	}
+	if len(u.Carpetas) >= max {
+		return errMuchas
+	}
+	u.Carpetas, s.sucio = append(u.Carpetas, n), true
+	return nil
+}
+
+func tieneCarpeta(u *User, n string) bool {
+	return slices.ContainsFunc(u.Carpetas, func(c string) bool { return strings.EqualFold(c, n) })
+}
+
+func (s *Store) RenombrarCarpeta(uid int64, antes, n string) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	u := s.users[uid]
+	if u == nil || !slices.Contains(u.Carpetas, antes) {
+		return errNoExiste
+	}
+	if !strings.EqualFold(antes, n) && tieneCarpeta(u, n) {
+		return ErrExiste
+	}
+	u.Carpetas[slices.Index(u.Carpetas, antes)] = n
+	s.moverDe(uid, antes, n)
+	return nil
+}
+
+func (s *Store) QuitarCarpeta(uid int64, n string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if u := s.users[uid]; u != nil {
+		u.Carpetas = slices.DeleteFunc(u.Carpetas, func(c string) bool { return c == n })
+		s.moverDe(uid, n, "")
+	}
+}
+
+func (s *Store) moverDe(uid int64, antes, n string) {
+	for _, p := range s.pizarras {
+		if p.Dueno == uid && p.Carpeta == antes {
+			p.Carpeta = n
+		}
+	}
 	s.sucio = true
 }
 
@@ -419,13 +545,13 @@ func (s *Store) Listar(uid int64) (mias []Pizarra, otras []CompartidaCon) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range s.pizarras {
-		if p.Dueno == uid {
+		if p.Dueno == uid && p.Borrada == 0 {
 			mias = append(mias, *p)
 		}
 	}
 	for _, c := range s.compartidas {
 		p := s.pizarras[c.Pizarra]
-		if c.UID != uid || p == nil || p.Dueno == uid || p.Enlace == "" || !igual(p.Clave, c.Clave) {
+		if c.UID != uid || p == nil || p.Borrada != 0 || p.Dueno == uid || p.Enlace == "" || !igual(p.Clave, c.Clave) {
 			continue
 		}
 		o := CompartidaCon{Pizarra: *p}
@@ -444,7 +570,7 @@ func (s *Store) Uso(uid int64) (suyo, total int64) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for _, p := range s.pizarras {
-		b := p.BytesDoc + p.BytesImg
+		b := p.BytesDoc + p.BytesImg + p.BytesVer
 		total += b
 		if p.Dueno == uid {
 			suyo += b

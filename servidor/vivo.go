@@ -94,6 +94,10 @@ type Sala struct {
 	errCarga error
 	entrando int        // quienes están entrando (con Salas.mu): mientras haya, no se descarga
 	disco    sync.Mutex // una escritura a la vez; se toma antes que mu
+
+	// Con disco tomado (ver versiones.go): cuándo se apartó la última versión y qué tiene doc.json.
+	ultVersion           int64
+	discoPag, discoElems int
 }
 
 type Salas struct {
@@ -106,9 +110,9 @@ func (ss *Salas) ruta(id string) string {
 	return filepath.Join(ss.app.store.dirPizarra(id), "doc.json")
 }
 
-// entrar abre la sala (leyendo el documento la primera vez) y mete la conexión. Leer una pizarra grande
-// no detiene a las demás: Salas.mu solo se toma un instante.
-func (ss *Salas) entrar(id string, c *Con) (*Sala, error) {
+// tomar abre la sala, leyendo el documento la primera vez, y evita que se descargue hasta llamar a la función que
+// devuelve. Leer una pizarra grande no detiene a las demás: Salas.mu solo se toma un instante.
+func (ss *Salas) tomar(id string) (*Sala, func(), error) {
 	ss.mu.Lock()
 	s := ss.m[id]
 	if s == nil {
@@ -117,18 +121,29 @@ func (ss *Salas) entrar(id string, c *Con) (*Sala, error) {
 	}
 	s.entrando++
 	ss.mu.Unlock()
-	defer func() {
+	listo := func() {
 		ss.mu.Lock()
 		s.entrando--
 		if s.errCarga != nil && ss.m[id] == s {
 			delete(ss.m, id) // que el próximo intento vuelva a leer
 		}
 		ss.mu.Unlock()
-	}()
+	}
 	s.carga.Do(func() { s.errCarga = s.leer(ss.ruta(id)) })
 	if s.errCarga != nil {
-		return nil, s.errCarga
+		listo()
+		return nil, nil, s.errCarga
 	}
+	return s, listo, nil
+}
+
+// entrar mete la conexión en la sala.
+func (ss *Salas) entrar(id string, c *Con) (*Sala, error) {
+	s, listo, err := ss.tomar(id)
+	if err != nil {
+		return nil, err
+	}
+	defer listo()
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if s.borrada {
@@ -153,12 +168,18 @@ func (s *Sala) leer(ruta string) error {
 	if err != nil {
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	err = s.cargarDoc(b)
+	s.discoPag, s.discoElems = len(s.paginas), s.elems
+	return err
+}
+
+func (s *Sala) cargarDoc(b []byte) error {
 	var d struct{ Paginas []*Pagina }
 	if err := json.Unmarshal(b, &d); err != nil {
 		return err
 	}
-	s.mu.Lock()
-	defer s.mu.Unlock()
 	for _, p := range d.Paginas {
 		p.Items = make(map[string]*Elem, len(p.Lista))
 		for _, e := range p.Lista {
@@ -452,9 +473,10 @@ func (ss *Salas) guardar(s *Sala) error {
 		s.mu.Unlock()
 		return nil
 	}
-	b, n := conPaginas([]byte("{}"), s.enTexto()), len(s.paginas)
+	b, n, elems := conPaginas([]byte("{}"), s.enTexto()), len(s.paginas), s.elems
 	s.sucio = false
 	s.mu.Unlock()
+	ss.versionar(s, n, elems)
 
 	err := os.MkdirAll(ss.app.store.dirPizarra(s.id), 0o700)
 	if err == nil {
@@ -524,7 +546,24 @@ func (ss *Salas) Permisos(p Pizarra) {
 	}
 }
 
+// Echar saca a todos porque la pizarra pasó a la papelera. Lo que falte por guardar se guarda igual.
+func (ss *Salas) Echar(id string) {
+	ss.mu.Lock()
+	s := ss.m[id]
+	ss.mu.Unlock()
+	if s == nil {
+		return
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.difundir(map[string]any{"t": "borrada"}, nil)
+	s.cons = map[*Con]bool{}
+}
+
 func (ss *Salas) Borrar(id string) {
+	if !idRe.MatchString(id) { // nunca borrar fuera de la carpeta de una pizarra
+		return
+	}
 	ss.mu.Lock()
 	defer ss.mu.Unlock()
 	if s := ss.m[id]; s != nil {
@@ -616,7 +655,9 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 	}
 	defer s.salir(c)
 	// Si el permiso cambió justo mientras entraba, se aplica ahora.
-	if q, ok := a.store.Pizarra(p.ID); ok && acceso(q, u.ID, h.Clave) != rol {
+	if q, ok := a.store.Pizarra(p.ID); !ok {
+		a.salas.Echar(p.ID)
+	} else if acceso(q, u.ID, h.Clave) != rol {
 		a.salas.Permisos(q)
 	}
 

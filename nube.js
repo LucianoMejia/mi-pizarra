@@ -442,7 +442,7 @@ const LLEGA = {
     v.p = m.p; v.t = performance.now(); vivas.set(m.k, v); contarVivas(); M.req();
   },
   fuera() { if (!token && !N.clave) LLEGA.sesion(); else irse('Esta pizarra ya no está compartida contigo'); },
-  borrada() { irse('El dueño borró esta pizarra'); },
+  borrada() { irse(N.rol === 'dueno' ? 'Esta pizarra está en la papelera' : 'El dueño borró esta pizarra'); },
   llena() { irse('Hay demasiadas personas en esta pizarra. Inténtalo más tarde.'); },
   error() { toast('No se pudo abrir la pizarra. Reintentando…'); },
   sesion() { cerrarSesionLocal(); if (N.clave) conectar(); else { const { id, clave } = N; soltar(true, true); tras = { id: 'abrir', f: () => abrir(id, clave) }; toast('Entra a tu cuenta para abrir esta pizarra'); abrirPanel(); } }
@@ -641,9 +641,9 @@ async function guardarSola() {
 }
 setInterval(guardarSola, 1200);
 
-async function nuevaEnCuenta(nombre) {
+async function nuevaEnCuenta(nombre, carpeta) {
   try {
-    const f = await pedir('POST', '/api/pizarras', { nombre: typeof nombre === 'string' ? nombre : SIN_NOMBRE });
+    const f = await pedir('POST', '/api/pizarras', { nombre: typeof nombre === 'string' ? nombre : SIN_NOMBRE, ...(carpeta ? { carpeta } : {}) });
     abrir(f.id); if (N && N.id === f.id) { N.rol = 'dueno'; cerrarPanel(); toast('Pizarra nueva: se guarda sola'); }
     if (typeof nombre === 'string') for (let i = 0; i < 80 && N && N.id === f.id && !N.listo; i++) await new Promise((r) => setTimeout(r, 100)); // lista para recibir páginas
     return !!N && N.id === f.id && N.listo;
@@ -792,6 +792,7 @@ function verEsta() {
         el('button', { clase: 'nv-link', onclick: () => confirm('El enlace actual dejará de funcionar y saldrán las personas que entraron con él. ¿Crear uno nuevo?') && cambiar({ renovar: true }) }, 'Crear un enlace nuevo'));
     }
   }
+  if (dueno && lista && lista.carpetas) s.append(el('div', { clase: 'nv-dos' }, boton('Versiones anteriores', () => { cerrarPanel(); NUBE.verVersiones(N.id); }, '', 'historial')));
   s.append(verGente());
   if (!token) {
     const i = campo({ value: leer(K_NOMBRE, '') || '', placeholder: 'Tu nombre, para que te reconozcan', maxLength: 40, 'aria-label': 'Tu nombre', onkeydown: (e) => { if (e.key === 'Enter') i.blur(); }, onchange: () => { poner(K_NOMBRE, i.value.trim()); if (N && vivo) conectar(); toast('Listo'); } });

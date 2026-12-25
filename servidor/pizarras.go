@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"time"
 )
 
@@ -36,9 +37,10 @@ func acceso(p Pizarra, uid int64, clave string) string {
 }
 
 func (a *App) ficha(p Pizarra, dueno bool) map[string]any {
-	m := map[string]any{"id": p.ID, "nombre": p.Nombre, "creado": p.Creado, "mod": p.Mod, "paginas": p.Paginas, "enlace": p.Enlace, "clave": p.Clave, "mini": p.Mini, "gente": a.salas.Gente(p.ID)}
+	m := map[string]any{"id": p.ID, "nombre": p.Nombre, "creado": p.Creado, "mod": p.Mod, "paginas": p.Paginas, "enlace": p.Enlace, "clave": p.Clave, "mini": p.Mini, "carpeta": p.Carpeta, "gente": a.salas.Gente(p.ID)}
 	if !dueno {
 		delete(m, "creado")
+		delete(m, "carpeta")
 	}
 	return m
 }
@@ -55,20 +57,31 @@ func (a *App) rutasPizarras(mux *http.ServeMux) {
 			f["autor"] = p.Autor
 			o = append(o, f)
 		}
-		writeJSON(w, 200, map[string]any{"mias": m, "compartidas": o})
+		c := u.Carpetas
+		if c == nil {
+			c = []string{}
+		}
+		writeJSON(w, 200, map[string]any{"mias": m, "compartidas": o, "carpetas": c, "papelera": len(a.store.Papelera(u.ID))})
 	}))
 	mux.HandleFunc("POST /api/pizarras", a.auth(func(w http.ResponseWriter, r *http.Request, u User) {
-		var b struct{ Nombre string }
+		var b struct{ Nombre, Carpeta string }
 		if !leer(w, r, &b) {
 			return
 		}
 		if b.Nombre = limpiar(b.Nombre, 80); b.Nombre == "" {
 			b.Nombre = "Pizarra sin título"
 		}
+		if b.Carpeta != "" && !slices.Contains(u.Carpetas, b.Carpeta) {
+			jsonErr(w, 404, "Esa carpeta no existe.")
+			return
+		}
 		p, err := a.store.CrearPizarra(u.ID, b.Nombre, maxPizarras)
 		if err != nil {
 			jsonErr(w, 409, "Llegaste al máximo de pizarras. Borra alguna que no uses.")
 			return
+		}
+		if b.Carpeta != "" {
+			p, _ = a.store.EditarPizarra(p.ID, func(x *Pizarra) { x.Carpeta = b.Carpeta })
 		}
 		writeJSON(w, 201, a.ficha(p, true))
 	}))
@@ -78,8 +91,21 @@ func (a *App) rutasPizarras(mux *http.ServeMux) {
 		if !ok {
 			return
 		}
-		a.store.BorrarPizarra(p.ID)
-		a.salas.Borrar(p.ID)
+		if err := a.salas.GuardarYa(p.ID); err != nil {
+			logf("No se pudo guardar la pizarra %s antes de borrarla: %v", p.ID, err)
+		}
+		p, ok = a.store.Pizarra(p.ID)
+		if !ok { // la borraron desde otro lado mientras se guardaba
+			writeJSON(w, 200, map[string]bool{"ok": true})
+			return
+		}
+		if p.BytesDoc == 0 && p.BytesImg == 0 { // nunca tuvo nada
+			a.store.BorrarPizarra(p.ID)
+			a.salas.Borrar(p.ID)
+		} else {
+			a.store.EditarPizarra(p.ID, func(x *Pizarra) { x.Borrada = nowMs() })
+			a.salas.Echar(p.ID)
+		}
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	}))
 	mux.HandleFunc("DELETE /api/compartidas/{id}", a.auth(func(w http.ResponseWriter, r *http.Request, u User) {
@@ -87,6 +113,9 @@ func (a *App) rutasPizarras(mux *http.ServeMux) {
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	}))
 	mux.HandleFunc("POST /api/pizarras/{id}/copiar", a.auth(a.copiarPizarra))
+	a.rutasVersiones(mux)
+	a.rutasPapelera(mux)
+	a.rutasCarpetas(mux)
 	mux.HandleFunc("GET /api/pizarras/{id}/doc", a.verDoc)
 	mux.HandleFunc("PUT /api/pizarras/{id}/mini", a.subirMini)
 	mux.HandleFunc("GET /api/pizarras/{id}/mini", a.bajarMini)
@@ -109,8 +138,8 @@ func (a *App) editarPizarra(w http.ResponseWriter, r *http.Request, u User) {
 		return
 	}
 	var b struct {
-		Nombre, Enlace *string
-		Renovar        bool // enlace nuevo: los anteriores dejan de servir
+		Nombre, Enlace, Carpeta *string
+		Renovar                 bool // enlace nuevo: los anteriores dejan de servir
 	}
 	if !leer(w, r, &b) {
 		return
@@ -119,7 +148,14 @@ func (a *App) editarPizarra(w http.ResponseWriter, r *http.Request, u User) {
 		jsonErr(w, 400, "Permiso inválido.")
 		return
 	}
+	if b.Carpeta != nil && *b.Carpeta != "" && !slices.Contains(u.Carpetas, *b.Carpeta) {
+		jsonErr(w, 404, "Esa carpeta no existe.")
+		return
+	}
 	p, ok = a.store.EditarPizarra(p.ID, func(x *Pizarra) {
+		if b.Carpeta != nil {
+			x.Carpeta = *b.Carpeta
+		}
 		if b.Nombre != nil {
 			if n := limpiar(*b.Nombre, 80); n != "" {
 				x.Nombre = n
@@ -153,9 +189,20 @@ func (a *App) copiarPizarra(w http.ResponseWriter, r *http.Request, u User) {
 		return
 	}
 	p, _ = a.store.Pizarra(p.ID)
+	doc, err := os.ReadFile(a.salas.ruta(p.ID))
+	if err != nil && !os.IsNotExist(err) {
+		logf("No se pudo copiar la pizarra %s: %v", p.ID, err)
+		jsonErr(w, 500, "No se pudo copiar la pizarra.")
+		return
+	}
+	a.copiar(w, u, p, doc, p.Paginas)
+}
+
+// copiar crea una pizarra nueva con ese contenido y las imágenes de p. Las versiones anteriores no se copian: son del dueño.
+func (a *App) copiar(w http.ResponseWriter, u User, p Pizarra, doc []byte, paginas int) {
 	suyo, total := a.store.Uso(u.ID)
-	if n := p.BytesDoc + p.BytesImg; suyo+n > int64(a.cfg.MaxUsuarioMB)<<20 || total+n > int64(a.cfg.MaxTotalMB)<<20 {
-		jsonErr(w, 507, "No queda espacio en tu cuenta para la copia.")
+	if n := int64(len(doc)) + p.BytesImg; suyo+n > int64(a.cfg.MaxUsuarioMB)<<20 || total+n > int64(a.cfg.MaxTotalMB)<<20 {
+		jsonErr(w, 507, "No queda espacio en tu cuenta para la copia. Prueba a vaciar la papelera.")
 		return
 	}
 	n, err := a.store.CrearPizarra(u.ID, limpiar(p.Nombre, 72)+" (copia)", maxPizarras)
@@ -163,8 +210,22 @@ func (a *App) copiarPizarra(w http.ResponseWriter, r *http.Request, u User) {
 		jsonErr(w, 409, "Llegaste al máximo de pizarras. Borra alguna que no uses.")
 		return
 	}
-	if _, err := os.Stat(a.store.dirPizarra(p.ID)); err == nil {
-		if err := os.CopyFS(a.store.dirPizarra(n.ID), os.DirFS(a.store.dirPizarra(p.ID))); err != nil {
+	mini := int64(0)
+	if len(doc) > 0 {
+		de, a1 := a.store.dirPizarra(p.ID), a.store.dirPizarra(n.ID)
+		err := os.MkdirAll(a1, 0o700)
+		if err == nil {
+			err = escribirAtomico(filepath.Join(a1, "doc.json"), doc)
+		}
+		if _, e := os.Stat(filepath.Join(de, "archivos")); err == nil && e == nil {
+			err = os.CopyFS(filepath.Join(a1, "archivos"), os.DirFS(filepath.Join(de, "archivos")))
+		}
+		if b, e := os.ReadFile(filepath.Join(de, "mini")); err == nil && e == nil && int64(len(doc)) == p.BytesDoc { // de otra versión no serviría
+			if escribirAtomico(filepath.Join(a1, "mini"), b) == nil {
+				mini = p.Mini
+			}
+		}
+		if err != nil {
 			logf("No se pudo copiar la pizarra %s: %v", p.ID, err)
 			a.store.BorrarPizarra(n.ID)
 			os.RemoveAll(a.store.dirPizarra(n.ID))
@@ -173,7 +234,10 @@ func (a *App) copiarPizarra(w http.ResponseWriter, r *http.Request, u User) {
 		}
 	}
 	n, _ = a.store.EditarPizarra(n.ID, func(x *Pizarra) {
-		x.Paginas, x.BytesDoc, x.BytesImg, x.Mini = p.Paginas, p.BytesDoc, p.BytesImg, p.Mini
+		x.Paginas, x.BytesDoc, x.BytesImg, x.Mini = paginas, int64(len(doc)), p.BytesImg, mini
+		if p.Dueno == u.ID {
+			x.Carpeta = p.Carpeta
+		}
 	})
 	writeJSON(w, 201, a.ficha(n, true))
 }
@@ -241,6 +305,13 @@ func (a *App) subirMini(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) bajarMini(w http.ResponseWriter, r *http.Request) {
 	p, rol := a.rolEn(r)
+	if rol == "" { // el dueño también ve las de su papelera
+		if q, ok := a.store.Cualquiera(r.PathValue("id")); ok {
+			if u, _ := a.quien(r); u.ID != 0 && u.ID == q.Dueno {
+				p, rol = q, rolDueno
+			}
+		}
+	}
 	if rol == "" {
 		jsonErr(w, 404, "No encontrado.")
 		return
@@ -304,7 +375,7 @@ func (a *App) subirImagen(w http.ResponseWriter, r *http.Request) {
 	}
 	suyo, total := a.store.Uso(p.Dueno)
 	if suyo+int64(len(b)) > int64(a.cfg.MaxUsuarioMB)<<20 || total+int64(len(b)) > int64(a.cfg.MaxTotalMB)<<20 {
-		jsonErr(w, 507, "No queda espacio para más imágenes en esta cuenta.")
+		jsonErr(w, 507, "No queda espacio para más imágenes en esta cuenta. Prueba a vaciar la papelera.")
 		return
 	}
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err == nil {

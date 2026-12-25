@@ -1,6 +1,7 @@
 /* =====================================================================
    Mi Pizarra — inicio: todas las pizarras de la cuenta, las compartidas
-   y la de este dispositivo, con miniatura. Usa NUBE.api (nube.js).
+   y la de este dispositivo, con miniatura; además las carpetas, la
+   papelera y las versiones anteriores. Usa NUBE.api (nube.js).
    ===================================================================== */
 (() => {
 'use strict';
@@ -9,6 +10,7 @@ const $ = (s) => document.querySelector(s);
 const ORDENES = [['mod', 'Recientes primero'], ['nombre', 'Por nombre'], ['creado', 'Por fecha de creación']];
 const K_ORDEN = 'mi-pizarra-orden';
 let orden = A.leer(K_ORDEN, 'mod'), filtro = '', renombrando = '', reloj = 0;
+// Qué parte del inicio se ve: {} (todas), { carpeta }, { papelera } o { versiones: id }. Vive en el historial, así que Atrás vuelve un nivel.
 
 const lupa = campo({ type: 'search', placeholder: 'Buscar', 'aria-label': 'Buscar pizarras', oninput: () => { filtro = lupa.value; pintar(); } });
 const buscador = el('label', { clase: 'in-buscar' }, el('span', { clase: 'i', icono: 'search' }), lupa);
@@ -26,8 +28,8 @@ function abrirInicio() {
   M.commitEditor(); M.closePops(); M.closeHelp(); M.closeGraphPanel(); A.cerrarPanel(); M.autosave();
   NUBE.enInicio = true; document.body.classList.add('en-inicio'); pantalla.hidden = false;
   for (const n of document.body.children) if (!DETRAS.includes(n.id) && !n.classList.contains('wn')) n.inert = true;
-  filtro = lupa.value = ''; renombrando = ''; cuerpo.scrollTop = 0; A.ponerHash(); pantalla.focus({ preventScroll: true });
-  pintar(); A.cargarTodo();
+  filtro = lupa.value = ''; renombrando = ''; donde = enHistorial(); cuerpo.scrollTop = 0; A.ponerHash(); pantalla.focus({ preventScroll: true });
+  traerParte(); pintar(); A.cargarTodo();
   clearInterval(reloj); reloj = setInterval(() => { if (document.visibilityState === 'visible' && !menu.classList.contains('show')) A.cargarTodo(); }, 30000);
 }
 // entra: se va a una pizarra. Queda un paso en el historial para que Atrás (del navegador o del celular) vuelva al inicio.
@@ -40,17 +42,26 @@ function cerrarInicio(entra) {
   A.ponerHash(); M.repintar();
 }
 function salirAlInicio() { if (history.state && history.state.pizarra) history.back(); else abrirInicio(); }
+let donde = {};
+const enHistorial = () => (history.state && history.state.en) || {};
+function ir(a) { history.pushState({ en: a }, '', location.href); llegar(); }
+function llegar() {
+  donde = enHistorial(); filtro = lupa.value = ''; renombrando = ''; cerrarMenu(); traerParte(); pintar();
+  cuerpo.scrollTop = 0; pantalla.focus({ preventScroll: true });
+}
 addEventListener('popstate', () => {
-  const dentro = history.state && history.state.pizarra;
-  if (dentro && NUBE.enInicio && !location.hash) cerrarInicio(); else if (!dentro && !NUBE.enInicio && !location.hash) abrirInicio();
+  if (location.hash) return;
+  if (history.state && history.state.pizarra) { if (NUBE.enInicio) cerrarInicio(); return; }
+  if (!NUBE.enInicio) abrirInicio(); else llegar();
 });
+NUBE.verVersiones = (id) => { abrirInicio(); ir({ versiones: id }); };
 NUBE.abrirInicio = abrirInicio; NUBE.salirAlInicio = salirAlInicio; NUBE.cerrarInicio = cerrarInicio;
 NUBE.alCambiar = () => { if (NUBE.enInicio) pintar(); };
 for (const b of [$('#brand'), $('#btnInicio')]) { b.innerHTML = ico('home') + '<span>Inicio</span>'; b.onclick = salirAlInicio; }
 document.addEventListener('visibilitychange', () => { if (NUBE.enInicio && document.visibilityState === 'visible') A.cargarTodo(); });
 addEventListener('keydown', (e) => {
   if (!NUBE.enInicio || e.key !== 'Escape' || e.defaultPrevented) return;
-  if (menu.classList.contains('show')) cerrarMenu(true); else if (!renombrando) cerrarInicio(true);
+  if (menu.classList.contains('show')) cerrarMenu(true); else if (renombrando) return; else if (history.state && history.state.en) history.back(); else cerrarInicio(true);
 });
 
 /* ---------- Pizarra de este dispositivo ---------- */
@@ -60,8 +71,8 @@ function local() {
 }
 
 // Páginas de una pizarra guardada, sin entrar en ella, con sus imágenes incluidas.
-async function traer(p, clave, cuantas = Infinity) {
-  const { paginas } = await A.pedir('GET', `/api/pizarras/${p.id}/doc`, null, { clave }), bajadas = new Map();
+async function traer(p, clave, cuantas = Infinity, version = 0) {
+  const { paginas } = await A.pedir('GET', `/api/pizarras/${p.id}/${version ? 'versiones/' + version : 'doc'}`, null, { clave }), bajadas = new Map();
   const l = paginas.slice(0, cuantas).map((q) => ({ ...M.mkPage(), bg: M.BGS.some((b) => b[0] === q.bg) ? q.bg : 'grid', board: M.BOARDS[q.board] ? q.board : 'white', items: q.items.map((e) => A.limpio(e.d)).filter(Boolean) }));
   for (const q of l) for (const it of q.items) if (it.t === 'image') {
     if (!bajadas.has(it.src)) {
@@ -101,6 +112,18 @@ function pedirFoto(p, mia) {
     } catch (_) {} finally { pidiendo.delete(p.id); if (NUBE.enInicio) setTimeout(pintar, 50); }
   })();
 }
+// Miniatura de una versión anterior: se dibuja aquí, y solo cuando se llega a ver.
+const mirar = new IntersectionObserver((l) => { for (const x of l) if (x.isIntersecting) { mirar.unobserve(x.target); fotoVersion(+x.target.dataset.t); } }, { root: cuerpo, rootMargin: '200px' });
+async function fotoVersion(t) {
+  const p = { id: donde.versiones }, k = p.id + '@' + t; if (!p.id || fotos.has(k) || pidiendo.has(k)) return;
+  if (pidiendo.size >= 4) { setTimeout(() => { if (NUBE.enInicio && donde.versiones === p.id) fotoVersion(t); }, 250); return; }
+  pidiendo.add(k);
+  try {
+    const [q] = await traer(p, '', 1, t); if (!q) return;
+    M.miniatura(q); if (q.items.some((i) => i.t === 'image' || i.t === 'math')) await new Promise((r) => setTimeout(r, 900));
+    const b = await new Promise((r) => M.miniatura(q).toBlob(r, 'image/jpeg', 0.85)); ponerFoto(k, 0, URL.createObjectURL(b));
+  } catch (_) {} finally { pidiendo.delete(k); }
+}
 // Las que están en este dispositivo se dibujan directamente, siempre al día.
 let tRe = 0;
 function dibujar(paginas) {
@@ -116,12 +139,13 @@ function ordenadas(l) {
   return l.filter((p) => !f || sinTildes(p.nombre + ' ' + (p.autor || '')).includes(f))
     .sort((a, b) => (orden === 'nombre' ? a.nombre.localeCompare(b.nombre, 'es', { numeric: true, sensitivity: 'base' }) : (b[orden] || 0) - (a[orden] || 0)));
 }
-function tarjeta({ id, nombre, datos, marca, dibujo, abrir, opciones, on }) {
+function tarjeta({ id, nombre, datos, marca, dibujo, abrir, opciones, on, mover }) {
   const n = renombrando === id
     ? campo({ clase: 'nv-in in-nombre', value: nombre, maxLength: 80, 'aria-label': 'Nombre de la pizarra', onkeydown: (e) => { if (e.key === 'Enter') e.target.blur(); else if (e.key === 'Escape') { e.preventDefault(); e.target.value = nombre; e.target.blur(); } }, onblur: (e) => guardarNombre(id, nombre, e.target.value.trim()) })
     : el('b', { title: nombre }, nombre);
-  return el('article', { clase: 'in-carta' + (on ? ' on' : ''), 'data-id': id },
-    el('button', { clase: 'in-mini', 'aria-label': 'Abrir ' + nombre, onclick: abrir }, dibujo || el('span', { clase: 'in-vacia', icono: 'pencil' }), marca ? el('span', { clase: 'in-marca' }, marca) : null),
+  const arrastre = mover && n.tagName === 'B' ? { draggable: true, ondragstart: (e) => { e.dataTransfer.setData(ARRASTRE, id); e.dataTransfer.effectAllowed = 'move'; pantalla.classList.add('arrastrando'); }, ondragend: () => pantalla.classList.remove('arrastrando') } : {};
+  return el('article', { clase: 'in-carta' + (on ? ' on' : ''), 'data-id': id, ...arrastre },
+    el('button', { clase: 'in-mini', 'aria-label': (abrir ? 'Abrir ' : 'Opciones de ') + nombre, onclick: abrir || ((e) => abrirMenu(e.currentTarget, opciones)) }, dibujo || el('span', { clase: 'in-vacia', icono: 'pencil' }), marca ? el('span', { clase: 'in-marca' }, marca) : null),
     el('div', { clase: 'in-pie' }, el('div', { clase: 'tx' }, n, el('small', {}, datos)),
       el('button', { clase: 'ib', title: 'Opciones', 'aria-label': 'Opciones de ' + nombre, 'aria-haspopup': 'menu', icono: 'dots', onclick: (e) => abrirMenu(e.currentTarget, opciones) })));
 }
@@ -130,12 +154,13 @@ async function guardarNombre(id, antes, v) {
   if (v && v !== antes) try { await A.editarFicha(id, { nombre: v }); } catch (e) { A.fallo(e); }
   pintar();
 }
+const ARRASTRE = 'application/x-mi-pizarra';
 const paginas = (n) => (n > 1 ? `${n} páginas` : '');
 function deCuenta(p, mia) {
   const N = A.abierta, on = !!N && N.id === p.id, f = fotos.get(p.id);
   if (!on) pedirFoto(p, mia);
   return tarjeta({
-    id: p.id, nombre: p.nombre, on, datos: [mia ? '' : `de ${p.autor}`, A.hace(p.mod), paginas(p.paginas)].filter(Boolean).join(' · '),
+    id: p.id, nombre: p.nombre, on, mover: mia && hayCarpetas(), datos: [mia ? '' : `de ${p.autor}`, filtro.trim() && p.carpeta, A.hace(p.mod), paginas(p.paginas)].filter(Boolean).join(' · '),
     marca: p.gente && !(on && p.gente === 1) ? `${p.gente} dentro` : mia && p.enlace ? 'Compartida' : on ? 'Abierta' : '',
     dibujo: on && N.listo ? dibujar(M.doc.pages) : f ? el('img', { src: f.url, alt: '', draggable: false }) : null,
     abrir: () => entrar(p, mia), opciones: () => (mia ? opcionesMia(p) : opcionesAjena(p))
@@ -161,7 +186,7 @@ async function nueva(e) {
     cerrarInicio(true); return;
   }
   const b = e.currentTarget, antes = A.abierta;
-  await A.ocupando(b, () => NUBE.nueva()); if (A.abierta && A.abierta !== antes) cerrarInicio(true);
+  await A.ocupando(b, () => NUBE.nueva(undefined, donde.carpeta)); if (A.abierta && A.abierta !== antes) cerrarInicio(true);
 }
 
 function pintar() {
@@ -171,25 +196,123 @@ function pintar() {
     ? el('button', { clase: 'nv-av yo', title: 'Mi cuenta', 'aria-label': 'Mi cuenta', onclick: () => NUBE.abrirPanel('cuenta') }, A.inicial(yo ? yo.nombre : '·'))
     : boton('Entrar', () => NUBE.abrirPanel(), 'pri chico'));
   const total = l ? l.mias.length + l.compartidas.length : 0;
-  buscador.hidden = !total;
+  if (donde.carpeta && l && !(l.carpetas || []).includes(donde.carpeta)) donde = {}; // la borraron o le cambiaron el nombre
+  if (!con && (donde.carpeta || donde.papelera || donde.versiones)) donde = {};
+  buscador.hidden = !total || !!(donde.papelera || donde.versiones);
   const act = document.activeElement, tenia = act && cuerpo.contains(act) ? (act.closest('[data-id]') || {}).dataset?.id : '', clase = tenia && act.classList[0], y = cuerpo.scrollTop;
   const sel = el('select', { clase: 'in-orden', 'aria-label': 'Ordenar', onchange: () => { orden = sel.value; A.poner(K_ORDEN, orden); pintar(); } }, ORDENES.map(([v, t]) => el('option', { value: v, selected: v === orden }, t)));
-  const nuevo = [el('div', { clase: 'in-titulo' }, el('h1', {}, 'Mis pizarras'), total > 1 ? sel : null, boton('Nueva pizarra', nueva, 'pri', 'plus'))];
+  const atras = () => el('button', { clase: 'ib in-atras', title: 'Volver', 'aria-label': 'Volver', icono: 'left', onclick: volver });
+  const nuevo = donde.papelera ? verPapelera(atras()) : donde.versiones ? verVersiones(atras()) : [el('div', { clase: 'in-titulo' }, donde.carpeta ? atras() : null, el('h1', {}, donde.carpeta || 'Mis pizarras'),
+    donde.carpeta ? el('button', { clase: 'ib', title: 'Opciones de la carpeta', 'aria-label': 'Opciones de la carpeta', 'aria-haspopup': 'menu', icono: 'dots', onclick: (e) => abrirMenu(e.currentTarget, opcionesCarpeta) }) : null, total > 1 ? sel : null, boton('Nueva pizarra', nueva, 'pri', 'plus'))];
   if (!con) nuevo.push(el('section', { clase: 'in-aviso' }, el('div', {}, el('strong', {}, 'Guarda tus pizarras en tu cuenta'), el('p', {}, 'Las abres desde cualquier dispositivo, se guardan solas y puedes compartirlas para trabajar en vivo. Es gratis.')), boton('Entrar o crear cuenta', () => NUBE.abrirPanel(), 'pri')));
   else if (A.error) nuevo.push(el('section', { clase: 'in-aviso' }, el('p', {}, l ? 'Sin conexión: esta es la última lista conocida.' : A.error), boton('Reintentar', () => A.cargarTodo())));
-  const mias = l ? ordenadas(l.mias) : [], otras = l ? ordenadas(l.compartidas) : [], reja = (h) => el('div', { clase: 'in-reja' }, h);
-  if (con && !l) { if (!A.error) nuevo.push(reja([0, 1, 2, 3].map(() => el('div', { clase: 'in-carta espera' }, el('div', { clase: 'in-mini' }))))); }
+  const busca = !!filtro.trim(), aparte = donde.papelera || donde.versiones;
+  const mias = l ? ordenadas(l.mias).filter((p) => busca || (p.carpeta || '') === (donde.carpeta || '')) : [], otras = l && (busca || !donde.carpeta) ? ordenadas(l.compartidas) : [], reja = (h) => el('div', { clase: 'in-reja' }, h);
+  if (aparte) { /* ya está armado */ }
+  else if (con && !l) { if (!A.error) nuevo.push(reja([0, 1, 2, 3].map(() => el('div', { clase: 'in-carta espera' }, el('div', { clase: 'in-mini' }))))); }
   else {
-    const N = A.abierta, falta = N && !filtro && !(l && [...l.mias, ...l.compartidas].some((p) => p.id === N.id));
-    const cartas = [falta ? suelta(N) : null, hayLocal && !filtro ? deAqui(pags) : null, ...mias.map((p) => deCuenta(p, true))].filter(Boolean);
+    if (l && !busca && !donde.carpeta && hayCarpetas() && (l.carpetas.length || l.mias.length > 1)) nuevo.push(verCarpetas(l));
+    const N = A.abierta, falta = N && !filtro && !donde.carpeta && !(l && [...l.mias, ...l.compartidas].some((p) => p.id === N.id));
+    const cartas = [falta ? suelta(N) : null, hayLocal && !filtro && !donde.carpeta ? deAqui(pags) : null, ...mias.map((p) => deCuenta(p, true))].filter(Boolean);
     if (cartas.length) nuevo.push(reja(cartas));
     else if (filtro) { if (!otras.length) nuevo.push(el('p', { clase: 'in-nada' }, `Ninguna pizarra coincide con «${filtro.trim()}».`)); }
+    else if (donde.carpeta) nuevo.push(el('div', { clase: 'in-nada' }, el('span', { clase: 'i', icono: 'open' }), el('p', {}, 'Esta carpeta está vacía. Crea aquí una pizarra o trae otra con «Mover a una carpeta…».')));
+    else if (l && l.mias.length) nuevo.push(el('p', { clase: 'in-nada' }, 'Todas tus pizarras están en carpetas.'));
     else if (con || !hayLocal) nuevo.push(el('div', { clase: 'in-nada' }, el('span', { clase: 'i', icono: 'pencil' }), el('p', {}, 'Todavía no tienes pizarras. Crea la primera y se guardará sola.')));
     if (otras.length) nuevo.push(el('h2', {}, 'Compartidas conmigo'), reja(otras.map((p) => deCuenta(p, false))));
+    if (l && l.papelera && !busca && !donde.carpeta) nuevo.push(el('button', { clase: 'nv-link in-aPapelera', onclick: () => ir({ papelera: true }) }, `Papelera (${l.papelera})`));
   }
-  cuerpo.replaceChildren(...nuevo); cuerpo.scrollTop = y;
+  mirar.disconnect(); cuerpo.replaceChildren(...nuevo); cuerpo.scrollTop = y;
+  if (donde.versiones) for (const n of cuerpo.querySelectorAll('[data-t]')) if (!fotos.has(donde.versiones + '@' + n.dataset.t)) mirar.observe(n);
   if (tenia) { const n = [...cuerpo.querySelectorAll('[data-id]')].find((c) => c.dataset.id === tenia), b = n && n.querySelector('.' + clase); if (b) b.focus({ preventScroll: true }); }
   if (renombrando) { const i = cuerpo.querySelector('.in-nombre'); if (i) { i.focus(); i.select(); } else renombrando = ''; }
+}
+
+/* ---------- Carpetas, papelera y versiones anteriores ---------- */
+const hayCarpetas = () => !!(A.lista && A.lista.carpetas); // un servidor anterior no las tiene
+const volver = () => { if (history.state && history.state.en) history.back(); else { donde = {}; pintar(); } };
+const cuantas = (n) => (n === 1 ? '1 pizarra' : `${n || 'Sin'} pizarras`);
+function verCarpetas(l) {
+  return el('div', { clase: 'in-carpetas' }, [...l.carpetas].sort((a, b) => a.localeCompare(b, 'es', { numeric: true, sensitivity: 'base' })).map((c) => {
+    const n = el('button', { clase: 'in-carpeta', title: c, onclick: () => ir({ carpeta: c }) }, el('span', { clase: 'i', icono: 'open' }), el('span', { clase: 'tx' }, el('b', {}, c), el('small', {}, cuantas(l.mias.filter((p) => p.carpeta === c).length))));
+    n.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes(ARRASTRE)) { e.preventDefault(); n.classList.add('sobre'); } });
+    n.addEventListener('dragleave', () => n.classList.remove('sobre'));
+    n.addEventListener('drop', (e) => { const id = e.dataTransfer.getData(ARRASTRE); if (!id) return; e.preventDefault(); e.stopPropagation(); mover(id, c); });
+    return n;
+  }), el('button', { clase: 'in-carpeta mas', onclick: (e) => { const r = e.currentTarget.getBoundingClientRect(); ancla = e.currentTarget; nuevaCarpeta(r); } }, el('span', { clase: 'i', icono: 'plus' }), el('span', { clase: 'tx' }, el('b', {}, 'Nueva carpeta'))));
+}
+const mover = (id, c) => intentar(() => A.editarFicha(id, { carpeta: c }), c ? `Movida a «${c}»` : 'Ya no está en una carpeta');
+// Un nombre, en el mismo menú: para crear una carpeta o cambiarle el nombre.
+function pedirNombre(r, titulo, valor, accion, f) {
+  const i = campo({ value: valor, maxLength: 40, placeholder: 'Física, 10.º B, Planeación…', 'aria-label': titulo });
+  menu.replaceChildren(el('form', { clase: 'in-compartir nv', onsubmit: (e) => { e.preventDefault(); const v = i.value.trim(); if (v) A.ocupando(menu.querySelector('[type=submit]'), async () => { await f(v); cerrarMenu(); }); } },
+    el('h4', {}, titulo), i, el('button', { clase: 'nv-btn pri ancho', type: 'submit' }, el('span', {}, accion))));
+  ubicar(r); menu.classList.add('show'); i.focus({ preventScroll: true }); i.select(); return 'sigue';
+}
+const nuevaCarpeta = (r, luego) => pedirNombre(r, 'Nueva carpeta', '', 'Crear', async (v) => {
+  const { nombre } = await A.pedir('POST', '/api/carpetas', { nombre: v }); A.ponerLista({ ...A.lista, carpetas: [...A.lista.carpetas, nombre] }); // se ve de una vez
+  if (luego) await luego(nombre); pintar(); A.cargarTodo();
+});
+const moverA = (p) => ['open', 'Mover a una carpeta…', (r) => {
+  llenar([...A.lista.carpetas.filter((c) => c !== p.carpeta).map((c) => ['open', c, () => { mover(p.id, c); }]), ...(p.carpeta ? [['x2', `Sacar de «${p.carpeta}»`, () => { mover(p.id, ''); }]] : []),
+    ['plus', 'Nueva carpeta…', (q) => nuevaCarpeta(q, (c) => mover(p.id, c))]], r); return 'sigue';
+}];
+const opcionesCarpeta = () => [
+  ['pencil', 'Cambiar nombre', (r) => pedirNombre(r, 'Nombre de la carpeta', donde.carpeta, 'Guardar', async (v) => {
+    const antes = donde.carpeta; if (v === antes) return;
+    const { nombre } = await A.pedir('PATCH', '/api/carpetas', { antes, nombre: v }), L = A.lista;
+    A.ponerLista({ ...L, carpetas: L.carpetas.map((c) => (c === antes ? nombre : c)), mias: L.mias.map((p) => (p.carpeta === antes ? { ...p, carpeta: nombre } : p)) });
+    donde = { carpeta: nombre }; history.replaceState({ en: donde }, '', location.href); pintar();
+  })],
+  ['trash', 'Borrar carpeta', () => { const c = donde.carpeta; if (confirm(`¿Borrar la carpeta «${c}»? Sus pizarras no se borran: vuelven a «Mis pizarras».`)) { volver(); intentar(() => A.pedir('DELETE', '/api/carpetas?nombre=' + encodeURIComponent(c)), 'Carpeta borrada'); } }, true]
+];
+
+let parte = null; // lo que se está viendo en la papelera o en las versiones: { de, lista, error }
+async function traerParte() {
+  const d = donde; if (!d.papelera && !d.versiones) { parte = null; return; }
+  const esta = (parte = parte && parte.de === (d.versiones || 'papelera') ? parte : { de: d.versiones || 'papelera', lista: null });
+  try { const j = await A.pedir('GET', d.papelera ? '/api/papelera' : `/api/pizarras/${d.versiones}/versiones`); esta.lista = d.papelera ? j.pizarras : j.versiones; esta.error = ''; } catch (e) { esta.error = e.message || 'Algo salió mal'; }
+  if (parte === esta) pintar();
+}
+const cargandoParte = () => (parte && parte.error ? el('section', { clase: 'in-aviso' }, el('p', {}, parte.error), boton('Reintentar', traerParte)) : el('div', { clase: 'in-reja' }, [0, 1, 2].map(() => el('div', { clase: 'in-carta espera' }, el('div', { clase: 'in-mini' })))));
+function verPapelera(atras) {
+  const l = parte && parte.lista, hacer = (f, msg) => { intentar(f, msg).then(traerParte); };
+  const faltan = (p) => { const d = Math.ceil((p.hasta - Date.now()) / 864e5); return d > 1 ? `Se borra en ${d} días` : 'Se borra hoy'; };
+  return [el('div', { clase: 'in-titulo' }, atras, el('h1', {}, 'Papelera'), l && l.length ? boton('Vaciar', () => { if (confirm(`¿Borrar para siempre ${l.length === 1 ? 'la pizarra' : `las ${l.length} pizarras`} de la papelera? Esto no se puede deshacer.`)) hacer(() => A.pedir('DELETE', '/api/papelera'), 'Papelera vacía'); }, 'peligro', 'trash') : null),
+    el('p', { clase: 'in-nota' }, 'Lo que borras se queda aquí 30 días, por si lo necesitas de vuelta. Mientras tanto, nadie más puede abrirlo.'),
+    !l ? cargandoParte() : !l.length ? el('div', { clase: 'in-nada' }, el('span', { clase: 'i', icono: 'trash' }), el('p', {}, 'La papelera está vacía.')) : el('div', { clase: 'in-reja apagada' }, l.map((p) => {
+      if (p.mini) pedirFoto(p, true); const f = fotos.get(p.id);
+      return tarjeta({ id: p.id, nombre: p.nombre, datos: [faltan(p), paginas(p.paginas)].filter(Boolean).join(' · '), dibujo: f ? el('img', { src: f.url, alt: '', draggable: false }) : null, opciones: () => [
+        ['undo', 'Recuperar', () => { hacer(() => A.pedir('POST', `/api/papelera/${p.id}/recuperar`), 'Recuperada ✓'); }],
+        ['trash', 'Borrar para siempre', () => { if (confirm(`¿Borrar «${p.nombre}» para siempre? Esto no se puede deshacer.`)) hacer(() => A.pedir('DELETE', '/api/papelera/' + p.id), 'Borrada para siempre'); }, true]
+      ] });
+    }))];
+}
+const cuando = (t) => {
+  const d = new Date(t), h = d.toLocaleTimeString('es-CO', { hour: 'numeric', minute: '2-digit' }), dias = Math.round((new Date().setHours(0, 0, 0, 0) - new Date(t).setHours(0, 0, 0, 0)) / 864e5);
+  return (dias === 0 ? 'Hoy' : dias === 1 ? 'Ayer' : d.toLocaleDateString('es-CO', { weekday: 'short', day: 'numeric', month: 'short' })) + ', ' + h;
+};
+function verVersiones(atras) {
+  const p = A.lista && A.lista.mias.find((x) => x.id === donde.versiones), l = parte && parte.lista, nombre = p ? p.nombre : 'esta pizarra';
+  return [el('div', { clase: 'in-titulo' }, atras, el('h1', {}, p ? `Versiones de «${p.nombre}»` : 'Versiones anteriores')),
+    el('p', { clase: 'in-nota' }, 'Mientras escribes se guarda una copia cada 10 minutos, y también justo antes de un borrado grande. Se conservan hasta 60 días.'),
+    !l ? cargandoParte() : !l.length ? el('div', { clase: 'in-nada' }, el('span', { clase: 'i', icono: 'historial' }), el('p', {}, 'Todavía no hay versiones anteriores. Aparecerán a medida que la cambies.')) : el('div', { clase: 'in-reja' }, l.map((v) => {
+      const f = fotos.get(donde.versiones + '@' + v.t), id = donde.versiones;
+      const c = tarjeta({ id: 'v' + v.t, nombre: cuando(v.t), datos: [paginas(v.paginas), v.elementos === 1 ? '1 elemento' : `${v.elementos} elementos`].filter(Boolean).join(' · '), dibujo: f ? el('img', { src: f.url, alt: '', draggable: false }) : null, opciones: () => [
+        ['undo', 'Volver a esta versión', () => { volverAVersion(p || { id }, v); }],
+        ['copy', 'Abrirla como una copia', () => { intentar(async () => { const n = await A.pedir('POST', `/api/pizarras/${id}/versiones/${v.t}/copiar`); entrar(n, true); }); }],
+        exportarComo(nombre, () => traer({ id }, '', Infinity, v.t), v.paginas)
+      ] });
+      c.dataset.t = v.t; return c;
+    }))];
+}
+async function volverAVersion(p, v) {
+  if (p.gente > (A.abierta && A.abierta.id === p.id ? 1 : 0) && !confirm('Hay otras personas en esta pizarra: también verán el cambio. ¿Seguir?')) return;
+  try {
+    await A.pedir('POST', `/api/pizarras/${p.id}/versiones/${v.t}/restaurar`);
+    toast('Listo. Lo que había quedó guardado como otra versión'); entrar(p, true); A.cargarTodo();
+    const [q] = await traer(p, '', 1, v.t); if (q) { M.miniatura(q); setTimeout(() => A.mandarMini(p.id, '', q), 1200); }
+  } catch (e) { A.fallo(e); }
 }
 
 /* ---------- Opciones de cada pizarra ---------- */
@@ -214,13 +337,20 @@ cuerpo.addEventListener('scroll', () => cerrarMenu(), { passive: true }); addEve
 
 const intentar = async (f, msg) => { try { await f(); if (msg) toast(msg); } catch (e) { A.fallo(e); } A.cargarTodo(); };
 const copiarPizarra = (p, clave) => intentar(() => A.pedir('POST', `/api/pizarras/${p.id}/copiar`, null, { clave }), 'Copia lista ✓');
+async function borrar(p) {
+  const papelera = hayCarpetas(), abierta = A.abierta && A.abierta.id === p.id;
+  if (!papelera ? !confirm(`¿Borrar «${p.nombre}»? Se borra para todos y no se puede recuperar.`) : p.enlace && !confirm(`«${p.nombre}» está compartida: nadie más podrá abrirla. ¿Enviarla a la papelera?`)) return;
+  if (abierta && A.soltar(true) === false) return;
+  await intentar(() => A.pedir('DELETE', '/api/pizarras/' + p.id), papelera && (p.paginas || p.mini) ? 'Está en la papelera por 30 días' : 'Pizarra borrada');
+}
 const opcionesMia = (p) => [
   ['open', 'Abrir', () => entrar(p, true)],
   ['pencil', 'Cambiar nombre', () => { renombrando = p.id; cerrarMenu(); pintar(); }],
   ['users', 'Compartir…', (r) => { verCompartir(p, r); return 'sigue'; }],
   ['copy', 'Duplicar', () => { copiarPizarra(p, ''); }],
   exportarComo(p.nombre, paginasDe(p, ''), p.paginas),
-  ['trash', 'Borrar', () => { if (confirm(`¿Borrar «${p.nombre}»? Se borra para todos y no se puede recuperar.`)) { if (A.abierta && A.abierta.id === p.id) A.soltar(true, true); intentar(() => A.pedir('DELETE', '/api/pizarras/' + p.id), 'Pizarra borrada'); } }, true]
+  ...(hayCarpetas() ? [moverA(p), ['historial', 'Versiones anteriores', () => { ir({ versiones: p.id }); }]] : []),
+  ['trash', 'Borrar', () => { borrar(p); }, true]
 ];
 const opcionesAjena = (p) => [
   ['open', 'Abrir', () => entrar(p, false)],
@@ -232,6 +362,7 @@ const opcionesAjena = (p) => [
 const opcionesApp = () => [
   ['open', 'Abrir archivo .pizarra…', () => { M.openFile(); }],
   ['pdf', 'Abrir PDF como pizarra nueva…', () => { M.abrirPDF(); }],
+  ...(NUBE.conCuenta() && hayCarpetas() ? [['open', 'Nueva carpeta…', (r) => nuevaCarpeta(r)], ['trash', 'Papelera', () => { if (!donde.papelera) ir({ papelera: true }); }]] : []),
   ['sparkle', 'Novedades', () => { M.openHistory(); }],
   ['help', 'Atajos de teclado', () => { M.showHelp(); }],
   ['share', 'Recomendar Mi Pizarra', () => { M.shareApp(); }],
