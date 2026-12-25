@@ -1,0 +1,86 @@
+/* Mi Pizarra — cuenta, pizarras guardadas y trabajo en vivo (nube.js). */
+#nubeBar{ top:12px; right:14px; height:48px; gap:4px; }
+.nv-gente{ display:flex; padding:0 4px 0 6px; }
+.nv-av{ width:30px; height:30px; flex:none; display:grid; place-items:center; border-radius:50%; color:#fff; font:600 13px/1 var(--font-ui); box-shadow:0 0 0 2px var(--panel); transition: transform 160ms var(--ease-out); }
+.nv-gente .nv-av + .nv-av{ margin-left:-7px; }
+.nv-av.mas{ background:var(--ink-soft); font-size:11px; }
+.nv-av.yo{ background:var(--accent); box-shadow:none; }
+button.nv-av:active{ transform:scale(0.94); }
+.nv-comp, .nv-yo{ position:relative; height:38px; display:flex; align-items:center; gap:7px; padding:0 12px 0 9px; border-radius:var(--radius-sm); font:600 14px/1 var(--font-ui); color:var(--ink); white-space:nowrap; transition: background-color 160ms var(--ease-out), transform 160ms var(--ease-out); }
+.nv-yo.con{ padding:0 4px; }
+.nv-comp:active, .nv-yo:active{ transform:scale(0.97); }
+#nubeBar .i, .nv .i{ display:grid; place-items:center; flex:none; }
+#nubeBar .i svg, .nv .i svg{ width:19px; height:19px; stroke-width:1.8; }
+.nv .logo svg{ width:20px; height:20px; }
+.nv-punto{ display:inline-block; width:8px; height:8px; flex:none; border-radius:50%; background:var(--ink-faint); }
+.nv-punto.ok{ background:#30D158; } .nv-punto.va{ background:#FF9F0A; } .nv-punto.mal{ background:var(--danger); }
+.nv-yo .nv-punto{ position:absolute; right:3px; bottom:4px; width:10px; height:10px; box-shadow:0 0 0 2px var(--panel); }
+.nv-n{ display:none; }
+body.present #nubePanel{ display:none; }
+
+/* Panel */
+#nubePanel{ z-index:21; }
+.nv{ padding:4px 16px 18px; }
+.nv h4{ margin:16px 2px 7px; font:600 13px/1.3 var(--font-ui); color:var(--ink-soft); }
+.nv hr{ border:0; border-top:.5px solid var(--separator); margin:14px 0 8px; }
+.nv .note{ margin:6px 2px 8px; font-size:13px; line-height:1.45; color:var(--ink-soft); }
+.nv .note:empty, .nv-error:empty{ display:none; }
+.nv-intro{ margin:4px 2px 14px; line-height:1.45; }
+.nv-error{ margin:4px 2px 8px; font-size:13.5px; line-height:1.4; color:var(--danger); }
+.nv-caja{ display:flex; flex-direction:column; gap:7px; margin:6px 0 10px; padding:14px; border-radius:var(--radius-md); background:var(--panel); box-shadow:0 0 0 .5px var(--separator); }
+.nv-caja strong{ font:600 16px/1.3 var(--font-display); overflow-wrap:anywhere; }
+.nv-caja .note, .nv-caja h4{ margin:4px 0 0; }
+.nv-est{ display:flex; align-items:center; gap:7px; margin:0; font-size:13px; color:var(--ink-soft); }
+.nv-in{ width:100%; height:42px; padding:0 13px; border:0; border-radius:var(--radius-sm); background:var(--fill); color:var(--ink); font:400 15px/1.2 var(--font-ui); letter-spacing:inherit; user-select:text; -webkit-user-select:text; }
+.nv-in::placeholder{ color:var(--ink-faint); }
+.nv-in.tit{ font:600 16px/1.2 var(--font-display); }
+.nv-form{ display:flex; flex-direction:column; gap:8px; margin:0; }
+.nv-btn{ min-height:42px; display:flex; align-items:center; justify-content:center; gap:8px; padding:0 16px; border-radius:var(--radius-sm); background:var(--fill); color:var(--ink); font:500 15px/1.2 var(--font-ui); transition: transform 160ms var(--ease-out), background-color 160ms var(--ease-out); }
+.nv-btn:active:not(:disabled){ transform:scale(0.97); }
+.nv-btn:disabled{ opacity:.5; cursor:default; }
+.nv-btn.pri{ background:var(--accent); color:#fff; }
+.nv-btn.prov{ width:100%; margin-bottom:8px; background:var(--panel); box-shadow:0 0 0 .5px var(--rule), var(--shadow); }
+.nv-btn.chico{ min-height:32px; padding:0 12px; font-size:13px; border-radius:980px; flex:none; }
+.nv-btn.chico .i svg{ width:14px; height:14px; }
+.nv-dos{ display:flex; gap:8px; } .nv-dos > *{ flex:1; padding:0 10px; }
+.nv-o{ display:flex; align-items:center; gap:10px; margin:8px 0 12px; font-size:13px; color:var(--ink-soft); }
+.nv-o::before, .nv-o::after{ content:""; flex:1; border-top:.5px solid var(--rule); }
+.nv-link{ display:block; margin:8px auto 0; padding:8px 10px; border-radius:var(--radius-sm); color:var(--accent-text); font:500 14px/1.2 var(--font-ui); }
+.nv-link.iz{ margin:0 0 0 -8px; } .nv-link.peligro{ color:var(--danger); }
+.nv-link:active{ opacity:.6; }
+.nv-seg{ margin:0; } .nv-seg button{ flex:1 1 auto; padding:9px 5px; font-size:12.5px; white-space:nowrap; }
+.nv-cab{ display:flex; align-items:flex-end; justify-content:space-between; margin-top:6px; } .nv-cab .nv-btn{ margin-bottom:4px; }
+.nv-item{ display:flex; align-items:center; gap:4px; border-radius:var(--radius-sm); }
+.nv-item.on{ background:var(--accent-fill); }
+.nv-fila{ flex:1; min-width:0; width:100%; display:flex; align-items:center; gap:11px; padding:8px; border-radius:var(--radius-sm); text-align:left; transition: background-color 160ms var(--ease-out); }
+.nv-fila > .i{ color:var(--ink-soft); }
+.nv-fila .tx{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.nv-fila b, .nv-fila small{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.nv-fila b{ font:500 15px/1.3 var(--font-ui); } .nv-fila small{ font-size:12.5px; line-height:1.3; color:var(--ink-soft); }
+.nv-fila:active:not(.quieta){ background:var(--fill-strong); }
+.nv-item .mini{ width:36px; height:36px; display:grid; place-items:center; flex:none; border-radius:var(--radius-sm); color:var(--ink-faint); }
+.nv-item .mini svg{ width:17px; height:17px; }
+.nv-item .mini:active{ transform:scale(0.94); }
+@media (hover:hover) and (pointer:fine){
+  .nv-comp:hover, .nv-yo:hover, .nv-fila:hover:not(.quieta), .nv-item .mini:hover{ background:var(--fill); }
+  .nv-btn:hover:not(.pri):not(.prov):not(:disabled){ background:var(--fill-strong); }
+}
+
+/* Solo ver: queda lo que sirve para mirar */
+body.solo-ver :is(#btnBg, #tools, #btnStyle, #btnAssist, #btnUndo, #btnRedo, #btnClear, #topbar .sep, #pgAdd, #pgDup, #pgDel, #pagebar .sep, #aiFab, #aiPanel, #symbols){ display:none !important; }
+
+/* Pantallas medianas: solo el botón de la cuenta */
+@media (max-width: 1420px){ .nv-comp span:not(.i){ display:none; } .nv-comp{ padding:0 9px; } }
+@media (max-width: 1240px){
+  .nv-gente, .nv-comp, .nv-yo .tx{ display:none; }
+  .nv-yo{ padding:0 10px; }
+  .nv-n{ display:grid; place-items:center; position:absolute; top:0; right:-1px; min-width:17px; height:17px; padding:0 4px; border-radius:9px; background:var(--accent); color:#fff; font:600 11px/1 var(--font-ui); }
+}
+@media (max-width: 1100px){ #nubeBar{ top:8px; right:8px; } }
+@media (max-width: 930px){ #nubeBar{ top:auto; bottom:calc(72px + env(safe-area-inset-bottom,0px)); right:14px; } }
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse){
+  #nubeBar{ top:calc(8px + env(safe-area-inset-top,0px)); bottom:auto; right:8px; height:42px; padding:2px; }
+  .nv-yo{ padding:0 9px; } .nv-yo.con{ padding:0 4px; }
+  #nubePanel{ max-height:min(74vh, 640px); }
+  .nv-in{ font-size:16px !important; }
+}

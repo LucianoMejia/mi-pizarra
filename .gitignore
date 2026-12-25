@@ -1,0 +1,6 @@
+.env
+servidor/dist/
+servidor/mi-pizarra
+servidor/datos/
+servidor/data/
+__pycache__/

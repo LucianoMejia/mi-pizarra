@@ -20,8 +20,8 @@ import numpy as np
 AQUI = Path(__file__).resolve().parent
 SALIDA = AQUI.parent / 'modelo' / 'intenciones.json'
 
-DIM = 1024       # largo del vector de entrada (n-gramas con hashing)
-OCULTA = 32
+DIM = 1536       # largo del vector de entrada (n-gramas con hashing)
+OCULTA = 40
 EPOCAS = 40
 SEMILLA = 7
 
@@ -91,6 +91,29 @@ def expresion():
     ])
 
 
+def expresion_x():
+    while True:
+        e = expresion()
+        if not re.search('[=<>]| y ', e):
+            return e
+
+
+def ecuacion():
+    a, b, c = random.randint(1, 9), random.randint(1, 9), random.randint(-9, 20)
+    return random.choice([
+        f'{a}x + {b} = {c}', f'{a}x - {b} = {c}', f'x^2 - {a}x + {b} = 0', f'x^2 = {b}', f'{a}x^2 + {b}x = {c}', f'x/{a} = {b}', f'{a}(x + {b}) = {c}', f'sen(x) = 1/2', f'{a}^x = {b}',
+        f'x + y = {c}', f'{a}x + {b}y = {c}', f'x^3 - {a}x = 0', f'ln(x) = {a}', f'sqrt(x + {a}) = {b}', f'{a}x = {b}x + {c}', f'|x - {a}| = {b}',
+    ])
+
+
+def cuenta():
+    a, b, c = random.randint(1, 99), random.randint(1, 99), random.randint(1, 12)
+    return random.choice([f'{a} + {b}', f'{a}+{b}', f'{a} * {c}', f'{a} por {c}', f'{a}/{c}', f'{a} entre {c}', f'{a} menos {b}', f'{a} más {b}', f'({a} + {b}) * {c}', f'{c}^3', f'sqrt({a})', f'{a}/{c} + {b}/{c}', f'2^{c}'])
+
+
+RESUELVE = ['resuelve', 'resuélveme', 'resolver', 'soluciona', 'solucióname', 'halla x en', 'encuentra x en', 'ayúdame a resolver', 'resuelve la ecuación', 'me resuelves', 'puedes resolver']
+NOTABLES = ['las raíces', 'el vértice', 'los máximos', 'los mínimos', 'los máximos y mínimos', 'las asíntotas', 'el dominio', 'el rango', 'los ceros', 'los puntos críticos', 'dominio', 'rango', 'raíces', 'vértice', 'los puntos de inflexión']
+COLORES = ['rojo', 'azul', 'verde', 'naranja', 'morado', 'amarillo', 'negro', 'roja', 'negra']
 VERBOS = ['grafica', 'graficame', 'grafíca', 'dibuja', 'dibújame', 'traza', 'haz la grafica de', 'hazme', 'muéstrame',
           'quiero ver', 'quiero graficar', 'me puedes graficar', 'puedes dibujar', 'necesito', 'pon', 'grafique', '', '', '']
 
@@ -141,6 +164,50 @@ PLANTILLAS = {
     'figura': lambda: f'{random.choice(["dibuja", "haz", "pon", "dibújame", "traza", "hazme", ""])} '
                       f'{random.choice(["un círculo", "un cuadrado", "una flecha", "un triángulo", "un rectángulo", "una línea", "una circunferencia", "una elipse", "un óvalo", "un segmento"])}'
                       f'{random.choice(["", "", " grande", " pequeño", " rojo"])}',
+    'resolver': lambda: random.choice([
+        f'{random.choice(RESUELVE)} {ecuacion()}', f'{random.choice(RESUELVE)} {ecuacion()}', f'cuánto vale x en {ecuacion()}', f'cuánto vale x si {ecuacion()}',
+        f'solución de {ecuacion()}', f'despeja {random.choice("xyrt")} de {ecuacion()}', f'el sistema {ecuacion()} y {ecuacion()}', f'halla el valor de x en {ecuacion()}',
+        f'{random.choice(RESUELVE)} {expresion_x()} {random.choice(["<", ">", "<=", ">="])} {numero()}', f'cómo resuelvo {ecuacion()}',
+    ]),
+    'derivar': lambda: random.choice([
+        f'{random.choice(["deriva", "derívame", "derivar", "saca la derivada de", "derivada de", "cuál es la derivada de", "halla la derivada de", "calcula la derivada de", "cómo se deriva"])} {expresion_x()}',
+        f'segunda derivada de {expresion_x()}', f'la derivada de {expresion_x()} en x = {numero()}', 'derívala', 'cuál es su derivada',
+    ]),
+    'integrar': lambda: random.choice([
+        f'{random.choice(["integra", "intégrame", "integral de", "la integral de", "calcula la integral de", "antiderivada de", "halla la integral de"])} {expresion_x()}',
+        f'integra {expresion_x()} de {numero()} a {numero()}', f'área bajo la curva de {expresion_x()} entre {numero()} y {numero()}', f'el área de {expresion_x()} desde {numero()} hasta {numero()}', 'intégrala',
+    ]),
+    'limite': lambda: random.choice([
+        f'límite de {expresion_x()} cuando x tiende a {random.choice([numero(), "infinito", "0"])}', f'lim {expresion_x()} x -> {numero()}', f'cuál es el límite de {expresion_x()} en {numero()}',
+        f'a qué se acerca {expresion_x()} cuando x va a {random.choice([numero(), "infinito"])}', f'calcula el límite de {expresion_x()} cuando x tiende a {numero()}',
+    ]),
+    'tangente': lambda: random.choice([
+        f'recta tangente a {expresion_x()} en x = {numero()}', f'la tangente de {expresion_x()} en {numero()}', f'dibuja la recta tangente en x = {numero()}', f'ecuación de la recta tangente a {expresion_x()} en {numero()}',
+    ]),
+    'algebra': lambda: f'{random.choice(["factoriza", "factorízame", "factorizar", "simplifica", "simplifícame", "desarrolla", "expande", "reduce", "descompón en factores"])} {expresion_x()}',
+    'calcular': lambda: random.choice([
+        f'cuánto es {cuenta()}', f'calcula {cuenta()}', f'cuánto da {cuenta()}', cuenta(), f'cuánto vale f({numero()})', f'evalúa {expresion_x()} en x = {numero()}', f'el {random.randint(1, 90)}% de {random.randint(10, 900)}',
+        f'haz la cuenta {cuenta()}', f'raíz de {random.randint(2, 200)}',
+    ]),
+    'tabla': lambda: random.choice([
+        f'{random.choice(["tabla de valores de", "hazme una tabla de", "haz la tabla de", "tabula", "tabla de", "una tabla con"])} {expresion_x()}', f'tabla de {expresion_x()} de {numero()} a {numero()}', 'tabla de valores', 'hazle una tabla',
+    ]),
+    'analizar': lambda: random.choice([
+        f'{random.choice(["analiza", "analízame", "estudia", "haz el análisis de"])} {expresion_x()}', f'{random.choice(NOTABLES)} de {expresion_x()}', f'{random.choice(NOTABLES)} de {expresion_x()}',
+        f'cuáles son {random.choice(["las raíces", "los máximos", "las asíntotas", "los ceros", "los puntos críticos"])} de {expresion_x()}', f'encuentra {random.choice(NOTABLES)} de {expresion_x()}',
+        f'marca {random.choice(NOTABLES)}', f'dónde {random.choice(["crece", "decrece", "corta el eje x", "corta el eje y"])} {expresion_x()}', f'qué {random.choice(["dominio", "rango", "asíntotas", "vértice"])} tiene {expresion_x()}',
+        'analízala', 'dónde crece la función', f'halla {random.choice(NOTABLES)}',
+    ]),
+    'cruces': lambda: random.choice([
+        f'dónde se cruzan {expresion_x()} y {expresion_x()}', f'intersección de {expresion_x()} y {expresion_x()}', f'puntos de intersección entre {expresion_x()} y {expresion_x()}', 'dónde se cortan las dos funciones',
+        f'en qué punto se cortan {expresion_x()} con {expresion_x()}', 'marca la intersección de las gráficas',
+    ]),
+    'editar': lambda: random.choice([
+        f'{random.choice(["borra", "elimina", "quita"])} {random.choice(["todo", "eso", "lo último", "las gráficas", "los textos", "el círculo", "la fórmula", "la gráfica", "las figuras", "la última función", "esa función"])}',
+        'bórralo', 'bórrala', 'limpia la pizarra', 'limpia todo', 'deshaz', 'deshazlo', 'rehaz', f'ponlo {random.choice(COLORES)}', f'cámbialo a {random.choice(COLORES)}', f'cambia el color a {random.choice(COLORES)}',
+        f'píntalo de {random.choice(COLORES)}', 'hazlo más grande', 'más pequeño', 'hazla más pequeña', 'agrándalo', 'página nueva', 'otra página', 'crea una página', 'siguiente página', 'página anterior', f've a la página {random.randint(1, 9)}',
+        f'fondo de {random.choice(["cuadrícula", "puntos", "renglones"])}', f'pizarra {random.choice(["negra", "verde", "blanca"])}', 'cambia el fondo',
+    ]),
     'charla': lambda: random.choice([
         'hola', 'gracias', 'qué puedes hacer', 'ayuda', 'cómo funcionas', 'buenas', 'quién eres', 'jajaja', 'ok', 'vale', 'no entiendo',
         'chao', 'qué hora es', 'cuéntame un chiste', 'muchas gracias', 'perfecto', 'genial', 'hola, cómo estás', 'eres un robot?',
@@ -203,6 +270,11 @@ PRUEBA = [
     ('fórmula general de la cuadrática', 'formula'), ('escribe la ecuación de la recta', 'formula'),
     ('escribe "Unidad 2"', 'texto'), ('pon el título Trigonometría', 'texto'),
     ('dibuja un círculo grande', 'figura'), ('hazme una flecha', 'figura'),
+    ('resuelve 3x - 7 = 2x + 1', 'resolver'), ('encuentra x si 4x = 20', 'resolver'), ('soluciona x^2 - 16 = 0', 'resolver'), ('resuelbe 2x+1=9', 'resolver'), ('me ayudas a resolver x^2 + x = 12', 'resolver'),
+    ('derívame 5x^4 - x', 'derivar'), ('la derivada de cos(3x)', 'derivar'), ('deribada de x^2', 'derivar'), ('intégrame 3x^2', 'integrar'), ('integral de sen(x) de 0 a pi', 'integrar'),
+    ('límite de 1/x cuando x tiende a infinito', 'limite'), ('ecuación de la tangente a x^3 en x = 1', 'tangente'), ('factoriza x^2 + 7x + 12', 'algebra'), ('simplifíca (x^2 - 4)/(x + 2)', 'algebra'),
+    ('cuánto es 35 + 48', 'calcular'), ('calcula 3/5 - 1/2', 'calcular'), ('una tabla de valores para x^2 - 1', 'tabla'), ('cuáles son los ceros de x^2 - x', 'analizar'), ('dime el dominio de ln(x)', 'analizar'),
+    ('halla los máximos y mínimos de x^4 - x^2', 'analizar'), ('en qué puntos se cruzan x^2 y 4', 'cruces'), ('bórrala por favor', 'editar'), ('cámbiala a verde', 'editar'), ('abre una página nueva', 'editar'), ('hazlo un poco más grande', 'editar'),
     ('hola, buenas', 'charla'), ('gracias profe', 'charla'), ('qué sabes hacer?', 'charla'),
 ]
 
@@ -271,7 +343,7 @@ def main():
     params = entrenar(X[:corte], y[:corte], len(etiquetas))
 
     # Se guardan los pesos redondeados; se evalúa con esos mismos para no llevarse sorpresas.
-    params = [np.round(p, 4) for p in params]
+    params = [np.round(p, 3) for p in params]
     acierto = (predecir(params, X[corte:]).argmax(1) == y[corte:]).mean()
     print(f'acierto en validación: {acierto:.1%}')
 

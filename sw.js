@@ -1,8 +1,8 @@
 /* Mi Pizarra — service worker: funciona sin internet y se actualiza solo. */
-const VERSION = 'mi-pizarra-v1.6.1';
+const VERSION = 'mi-pizarra-v1.7.0';
 const SHELL = [
-  './', './index.html', './styles.css?v=1.6.1', './script.js?v=1.6.1', './red-neuronal.js?v=1.6.1', './asistente.js?v=1.6.1', './logo.svg?v=1.6.1',
-  './favicon.ico?v=1.6.1', './icon-180.png?v=1.6.1', './icon-192.png', './icon-512.png', './manifest.webmanifest', './modelo/intenciones.json'
+  './', './index.html', './styles.css?v=1.7.0', './script.js?v=1.7.0', './nube.js?v=1.7.0', './nube.css?v=1.7.0', './matematicas.js?v=1.7.0', './ejercicios.js?v=1.7.0', './red-neuronal.js?v=1.7.0', './asistente.js?v=1.7.0', './logo.svg?v=1.7.0',
+  './favicon.ico?v=1.7.0', './icon-180.png?v=1.7.0', './icon-192.png', './icon-512.png', './manifest.webmanifest', './modelo/intenciones.json'
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
@@ -13,7 +13,8 @@ self.addEventListener('activate', (e) => {
 // Red primero (para ver siempre la última versión) y caché si no hay conexión.
 self.addEventListener('fetch', (e) => {
   const req = e.request;
-  if (req.method !== 'GET' || new URL(req.url).origin !== location.origin) return;
+  const u = new URL(req.url);
+  if (req.method !== 'GET' || u.origin !== location.origin || !u.pathname.startsWith(new URL(self.registration.scope).pathname) || u.searchParams.has('code')) return; // el código de «Entrar con…» no se guarda
   e.respondWith(
     fetch(req).then((res) => {
       if (res.ok) { const copy = res.clone(); caches.open(VERSION).then((c) => c.put(req, copy)); }

@@ -29,13 +29,13 @@
     <div class="ai-msgs" id="aiMsgs" role="log" aria-live="polite"></div>
     <div class="ai-chips" id="aiChips"></div>
     <form class="ai-input" id="aiForm">
-      <textarea id="aiText" rows="1" placeholder="Pide una gráfica, una fórmula…" spellcheck="true"></textarea>
+      <textarea id="aiText" rows="1" placeholder="Escribe un ejercicio o pide una gráfica…" spellcheck="true"></textarea>
       <button class="ai-send" id="aiSend" type="submit" title="Enviar" aria-label="Enviar">${ico('send')}</button>
     </form>`;
   document.body.append(fab, panel);
 
   const msgs = $('#aiMsgs'), txt = $('#aiText'), chips = $('#aiChips');
-  const SUGERENCIAS = ['Grafica x^2 - 3', 'Un plano cartesiano', 'Fórmula a^2 + b^2 = c^2', 'Escribe "Teorema de Pitágoras"'];
+  const SUGERENCIAS = ['Resuelve x^2 - 5x + 6 = 0', 'Analiza x^3 - 3x', 'Grafica x^2 - 3 y su derivada', 'Factoriza x^3 - x', 'Integra x^2 de 0 a 3', 'Parábola con raíces en -1 y 1'];
 
   function estado() {
     const r = red(), nombres = { demo: 'Modo demostración (sin red)', 'sin-conectar': 'Red neuronal sin conectar', cargando: 'Cargando la red neuronal…', lista: r.nombre || 'Red neuronal lista', error: 'La red no pudo cargar' };
@@ -53,9 +53,9 @@
     return b;
   }
 
-  function pintarChips() {
-    chips.textContent = '';
-    for (const s of SUGERENCIAS) {
+  function pintarChips(lista = SUGERENCIAS) {
+    chips.textContent = ''; chips.hidden = !lista.length;
+    for (const s of lista) {
       const c = document.createElement('button'); c.type = 'button'; c.textContent = s;
       c.onclick = () => enviar(s); chips.append(c);
     }
@@ -79,11 +79,13 @@
     try {
       await asegurarCarga();
       const res = (await red().responder(texto, MP.contexto())) || {};
+      await MP.preparar(res.acciones);
       const out = MP.ejecutar(res.acciones || []);
       pens.remove();
       const pidio = (res.acciones || []).length, nada = pidio && !out.hechas.length;
       const resp = nada ? 'No pude hacerlo en la pizarra.' : String(res.texto || (out.hechas.length ? 'Listo.' : 'No entendí. ¿Puedes decirlo de otra forma?'));
       burbuja('bot', resp, out); historial.push({ rol: 'asistente', texto: resp });
+      if (!nada && (res.sugerencias || []).length) { pintarChips(res.sugerencias.slice(0, 3)); msgs.scrollTop = msgs.scrollHeight; }
     } catch (e) {
       console.error('[RedNeuronal] responder():', e);
       pens.remove(); burbuja('bot error', 'La red tuvo un error y no pudo responder. Mira la consola para más detalles.');

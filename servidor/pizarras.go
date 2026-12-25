@@ -1,0 +1,224 @@
+package main
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"time"
+)
+
+const (
+	maxPizarras = 300
+	maxImagen   = 12 << 20
+)
+
+const (
+	rolDueno  = "dueno"
+	rolEditar = "editar"
+	rolVer    = "ver"
+)
+
+// acceso dice qué puede hacer alguien: el dueño todo; los demás, lo que permita el enlace.
+func acceso(p Pizarra, uid int64, clave string) string {
+	if uid != 0 && uid == p.Dueno {
+		return rolDueno
+	}
+	if (p.Enlace == rolVer || p.Enlace == rolEditar) && igual(clave, p.Clave) {
+		return p.Enlace
+	}
+	return ""
+}
+
+func (a *App) ficha(p Pizarra, dueno bool) map[string]any {
+	m := map[string]any{"id": p.ID, "nombre": p.Nombre, "creado": p.Creado, "mod": p.Mod, "paginas": p.Paginas, "enlace": p.Enlace, "clave": p.Clave, "gente": a.salas.Gente(p.ID)}
+	if !dueno {
+		delete(m, "creado")
+	}
+	return m
+}
+
+func (a *App) rutasPizarras(mux *http.ServeMux) {
+	mux.HandleFunc("GET /api/pizarras", a.auth(func(w http.ResponseWriter, r *http.Request, u User) {
+		mias, otras := a.store.Listar(u.ID)
+		m, o := []map[string]any{}, []map[string]any{}
+		for _, p := range mias {
+			m = append(m, a.ficha(p, true))
+		}
+		for _, p := range otras {
+			f := a.ficha(p.Pizarra, false)
+			f["autor"] = p.Autor
+			o = append(o, f)
+		}
+		writeJSON(w, 200, map[string]any{"mias": m, "compartidas": o})
+	}))
+	mux.HandleFunc("POST /api/pizarras", a.auth(func(w http.ResponseWriter, r *http.Request, u User) {
+		var b struct{ Nombre string }
+		if !leer(w, r, &b) {
+			return
+		}
+		if b.Nombre = limpiar(b.Nombre, 80); b.Nombre == "" {
+			b.Nombre = "Pizarra sin título"
+		}
+		p, err := a.store.CrearPizarra(u.ID, b.Nombre, maxPizarras)
+		if err != nil {
+			jsonErr(w, 409, "Llegaste al máximo de pizarras. Borra alguna que no uses.")
+			return
+		}
+		writeJSON(w, 201, a.ficha(p, true))
+	}))
+	mux.HandleFunc("PATCH /api/pizarras/{id}", a.auth(a.editarPizarra))
+	mux.HandleFunc("DELETE /api/pizarras/{id}", a.auth(func(w http.ResponseWriter, r *http.Request, u User) {
+		p, ok := a.mia(w, r, u)
+		if !ok {
+			return
+		}
+		a.store.BorrarPizarra(p.ID)
+		a.salas.Borrar(p.ID)
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("DELETE /api/compartidas/{id}", a.auth(func(w http.ResponseWriter, r *http.Request, u User) {
+		a.store.Olvidar(u.ID, r.PathValue("id"))
+		writeJSON(w, 200, map[string]bool{"ok": true})
+	}))
+	mux.HandleFunc("PUT /api/pizarras/{id}/archivos/{hash}", a.subirImagen)
+	mux.HandleFunc("GET /api/pizarras/{id}/archivos/{hash}", a.bajarImagen)
+}
+
+func (a *App) mia(w http.ResponseWriter, r *http.Request, u User) (Pizarra, bool) {
+	p, ok := a.store.Pizarra(r.PathValue("id"))
+	if !ok || p.Dueno != u.ID {
+		jsonErr(w, 404, "Esa pizarra no existe.")
+		return p, false
+	}
+	return p, true
+}
+
+func (a *App) editarPizarra(w http.ResponseWriter, r *http.Request, u User) {
+	p, ok := a.mia(w, r, u)
+	if !ok {
+		return
+	}
+	var b struct {
+		Nombre, Enlace *string
+		Renovar        bool // enlace nuevo: los anteriores dejan de servir
+	}
+	if !leer(w, r, &b) {
+		return
+	}
+	if b.Enlace != nil && *b.Enlace != "" && *b.Enlace != rolVer && *b.Enlace != rolEditar {
+		jsonErr(w, 400, "Permiso inválido.")
+		return
+	}
+	p, ok = a.store.EditarPizarra(p.ID, func(x *Pizarra) {
+		if b.Nombre != nil {
+			if n := limpiar(*b.Nombre, 80); n != "" {
+				x.Nombre = n
+			}
+		}
+		if b.Enlace != nil {
+			x.Enlace = *b.Enlace
+		}
+		if b.Renovar {
+			x.Clave = randomToken(9)
+		}
+	})
+	if !ok {
+		jsonErr(w, 404, "Esa pizarra no existe.")
+		return
+	}
+	a.salas.Permisos(p)
+	writeJSON(w, 200, a.ficha(p, true))
+}
+
+/* ---------- imágenes ---------- */
+
+var hashRe = regexp.MustCompile(`^[0-9a-f]{64}$`)
+
+func (a *App) entradaImagen(w http.ResponseWriter, r *http.Request) (Pizarra, string, string, bool) {
+	h := r.PathValue("hash")
+	p, ok := a.store.Pizarra(r.PathValue("id"))
+	u, _ := a.quien(r)
+	rol := ""
+	if ok {
+		rol = acceso(p, u.ID, r.Header.Get("X-Clave"))
+	}
+	if rol == "" || !hashRe.MatchString(h) {
+		jsonErr(w, 404, "No encontrado.")
+		return p, "", "", false
+	}
+	return p, rol, filepath.Join(a.store.dirPizarra(p.ID), "archivos", h), true
+}
+
+func tipoImagen(b []byte) string {
+	switch t := http.DetectContentType(b); t {
+	case "image/png", "image/jpeg", "image/webp", "image/gif":
+		return t
+	}
+	return ""
+}
+
+func (a *App) subirImagen(w http.ResponseWriter, r *http.Request) {
+	p, rol, path, ok := a.entradaImagen(w, r)
+	if !ok {
+		return
+	}
+	if rol == rolVer {
+		jsonErr(w, 403, "Solo puedes ver esta pizarra.")
+		return
+	}
+	if _, err := os.Stat(path); err == nil {
+		writeJSON(w, 200, map[string]bool{"ok": true})
+		return
+	}
+	if !a.limiter.Sumar("img:"+a.ip(r), 1500, time.Hour) {
+		jsonErr(w, 429, muchos)
+		return
+	}
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxImagen))
+	if err != nil {
+		jsonErr(w, 413, "La imagen es demasiado grande.")
+		return
+	}
+	sum := sha256.Sum256(b)
+	if hex.EncodeToString(sum[:]) != r.PathValue("hash") || tipoImagen(b) == "" {
+		jsonErr(w, 400, "Imagen inválida.")
+		return
+	}
+	suyo, total := a.store.Uso(p.Dueno)
+	if suyo+int64(len(b)) > int64(a.cfg.MaxUsuarioMB)<<20 || total+int64(len(b)) > int64(a.cfg.MaxTotalMB)<<20 {
+		jsonErr(w, 507, "No queda espacio para más imágenes en esta cuenta.")
+		return
+	}
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err == nil {
+		err = escribirAtomico(path, b)
+	}
+	if _, e := os.Stat(path); e != nil {
+		logf("No se pudo guardar una imagen: %v", e)
+		jsonErr(w, 500, "No se pudo guardar la imagen.")
+		return
+	}
+	if _, ok := a.store.EditarPizarra(p.ID, func(x *Pizarra) { x.BytesImg += int64(len(b)) }); !ok {
+		os.RemoveAll(a.store.dirPizarra(p.ID)) // la borraron mientras subía
+	}
+	writeJSON(w, 201, map[string]bool{"ok": true})
+}
+
+func (a *App) bajarImagen(w http.ResponseWriter, r *http.Request) {
+	_, _, path, ok := a.entradaImagen(w, r)
+	if !ok {
+		return
+	}
+	b, err := os.ReadFile(path)
+	if err != nil {
+		jsonErr(w, 404, "No encontrado.")
+		return
+	}
+	w.Header().Set("Content-Type", tipoImagen(b))
+	w.Header().Set("Cache-Control", "private, max-age=31536000, immutable")
+	http.ServeContent(w, r, "", time.Time{}, bytes.NewReader(b))
+}

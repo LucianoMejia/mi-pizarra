@@ -124,3 +124,68 @@ charla | muy bien
 charla | hola profe
 charla | listo
 charla | como estas
+
+# Ejercicios (los resuelve ejercicios.js)
+resolver | resuelve x^2 - 5x + 6 = 0
+resolver | cual es la solucion de 2x + 3 = 11
+resolver | cuanto vale x en 3x = 12
+resolver | ayudame con esta ecuacion x^2 = 9
+resolver | halla x: 5x - 2 = 8
+resolver | despeja y de 2x + 3y = 6
+resolver | resuelve el sistema x + y = 5, x - y = 1
+resolver | encuentra el valor de x en x/2 = 7
+resolver | me resuelves esta desigualdad x^2 > 4
+derivar | deriva x^3
+derivar | cual es la derivada de sen(x)
+derivar | saca la derivada de x^2 ln(x)
+derivar | segunda derivada de x^4
+derivar | como se deriva e^(2x)
+integrar | integra x^2 de 0 a 3
+integrar | integral de cos(x)
+integrar | area bajo la curva de x^2 entre 0 y 2
+integrar | la antiderivada de 1/x
+limite | limite de sen(x)/x cuando x tiende a 0
+limite | a que tiende 1/x cuando x va a infinito
+limite | lim (x^2 - 1)/(x - 1) x -> 1
+tangente | recta tangente a x^2 en x = 1
+tangente | la tangente de la curva en 2
+algebra | factoriza x^2 - 9
+algebra | simplifica (x^2 - 1)/(x - 1)
+algebra | desarrolla (x + 1)^3
+algebra | expande (x - 2)(x + 5)
+algebra | reduce 2x + 3x - 4
+calcular | cuanto es 2/3 + 1/4
+calcular | calcula 15% de 80
+calcular | raiz de 50
+calcular | evalua x^2 + 1 en x = 3
+calcular | cuanto da 7 por 8
+calcular | 25 * 4 + 3
+tabla | tabla de valores de x^2
+tabla | hazme una tabla de 2x + 1 de -3 a 3
+tabla | tabulame la funcion x^3
+analizar | analiza x^3 - 3x
+analizar | dominio de sqrt(x - 2)
+analizar | cuales son las raices de x^2 - 4
+analizar | encuentra el vertice de x^2 - 4x + 1
+analizar | maximos y minimos de x^3 - 3x
+analizar | que asintotas tiene 1/(x - 2)
+analizar | donde corta el eje x la funcion x^2 - 1
+analizar | marca las raices en la grafica
+analizar | donde crece esa funcion
+cruces | donde se cruzan x^2 y x + 2
+cruces | interseccion entre las dos graficas
+cruces | puntos donde se cortan y = x y y = x^2
+
+# Cambios en la pizarra
+editar | borralo
+editar | borra todo
+editar | limpia la pizarra
+editar | deshaz eso
+editar | ponlo en rojo
+editar | cambia el color a azul
+editar | hazlo mas grande
+editar | pagina nueva
+editar | pasa a la siguiente pagina
+editar | quita la ultima funcion
+editar | pon fondo de cuadricula
+editar | elimina las graficas

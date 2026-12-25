@@ -56,6 +56,8 @@ const ICONS = {
   chev: '<path d="m6 9 6 6 6-6"/>',
   tools: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
   halfc: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
+  user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
+  users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 2.9-5.5 6.5-5.5s6.5 2 6.5 5.5"/><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2.2.8 3.5 2.6 3.5 5.2"/>',
   share: '<path d="M12 15V4M8 8l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a1 1 0 0 0-1-1h-1"/>',
   close: '<path d="M18 6 6 18"/><path d="m6 6 12 12"/>',
   float: '<rect x="3" y="7" width="13" height="13" rx="2"/><path d="M8 7V5a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-3"/><path d="m6.5 15.5 2-2 2 2 3-3.5"/>',
@@ -124,6 +126,9 @@ let laser = [], laserOn = false;
 
 const mkPage = (from) => ({ bg: from ? from.bg : 'grid', board: from ? from.board : 'white', items: [], undo: [], redo: [], view: from && from.view ? { ...from.view } : null });
 const P = () => doc.pages[cur];
+// Ganchos de nube.js (cuentas y trabajo en vivo). Sin él, la pizarra funciona igual que siempre en este dispositivo.
+const NUBE = { activa: false, soloVer: false, vivas: 0, cambio() {}, guardar() {}, soltar() {}, dibujar() {}, encima() {}, abrirPanel() {}, guardarEnCuenta() {} };
+const soloVer = () => { if (NUBE.soloVer) toast('Solo puedes ver esta pizarra'); return NUBE.soloVer; };
 const r2 = (n) => Math.round(n * 100) / 100;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 function view() { const p = P(); if (!p.view) p.view = { x: Math.round(W / 2), y: Math.round(H / 2), s: 1 }; return p.view; }
@@ -463,7 +468,9 @@ function specialPoints(it, g, m) {
     roots((x) => f1(x) - f2(x), it.c, 'cross');
     for (let k = before; k < out.length; k++) out[k].Y = safe(f1, out[k].X);
   }
-  const pts = out.slice(0, 40);
+  // Donde ya hay un punto puesto a mano (o por el Asistente) no se marca otro encima.
+  const puestos = m.rows.filter((r) => r.kind === 'point').map((r) => [safe(r.fx, 0), safe(r.fy, 0)]);
+  const pts = out.filter((q) => !puestos.some(([X, Y]) => Math.abs(q.X - X) < dx * 1.5 && Math.abs(q.Y - Y) < Yspan * 0.01)).slice(0, 40);
   spCache.set(it, { key, pts });
   return pts;
 }
@@ -832,7 +839,9 @@ function arrowHead(ctx, x1, y1, x2, y2, w) {
 }
 
 const imgCache = new Map();
+const SIN_IMG = new Image();
 function getImg(src) {
+  if (String(src).startsWith('a:')) return SIN_IMG; // imagen de una pizarra compartida que todavía se está bajando
   let im = imgCache.get(src);
   if (!im) { im = new Image(); im.onload = () => { cacheValid = false; req(); }; im.src = src; imgCache.set(src, im); }
   return im;
@@ -1006,17 +1015,19 @@ function render() {
   bgX.setTransform(DPR * v.s, 0, 0, DPR * v.s, DPR * v.x, DPR * v.y);
   drawBgItems(bgX, p);
   inkX.setTransform(1, 0, 0, 1, 0, 0);
-  if (useCache && cacheValid) inkX.drawImage(cacheC, 0, 0);
+  const usarCache = useCache || NUBE.vivas > 0; // mientras alguien dibuja, lo demás no se repinta
+  if (usarCache && cacheValid) inkX.drawImage(cacheC, 0, 0);
   else {
     inkX.setTransform(DPR * v.s, 0, 0, DPR * v.s, DPR * v.x, DPR * v.y);
     for (const it of p.items) if (!onBg(it)) drawSafe(inkX, it);
-    if (useCache) {
+    if (usarCache) {
       cacheX.setTransform(1, 0, 0, 1, 0, 0); cacheX.clearRect(0, 0, cacheC.width, cacheC.height);
       cacheX.drawImage(inkC, 0, 0); cacheValid = true;
     }
   }
   inkX.setTransform(DPR * v.s, 0, 0, DPR * v.s, DPR * v.x, DPR * v.y);
   if (live) drawSafe(inkX, live);
+  NUBE.dibujar(inkX);
   try { drawOverlay(); } catch (err) { console.error(err); }
   if (edState) layoutEditor();
   if (laser.length || laserOn) req();
@@ -1024,6 +1035,7 @@ function render() {
 function drawOverlay() {
   resetCtx(ovX);
   updateSelBar();
+  NUBE.encima(ovX);
   drawInstruments(ovX); drawCompassGuide(ovX);
   ovX.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (S.sel.length) {
@@ -1112,13 +1124,27 @@ function resize() {
 }
 
 /* ---------- Historial ---------- */
-function snap() { const p = P(); p.undo.push(JSON.stringify(p.items)); if (p.undo.length > 300) p.undo.shift(); p.redo = []; }
-function undo() { commitEditor(); closeGraphPanel(); const p = P(); if (!p.undo.length) return; p.redo.push(JSON.stringify(p.items)); p.items = JSON.parse(p.undo.pop()); S.sel = []; changed(); }
-function redo() { commitEditor(); closeGraphPanel(); const p = P(); if (!p.redo.length) return; p.undo.push(JSON.stringify(p.items)); p.items = JSON.parse(p.redo.pop()); S.sel = []; changed(); }
+// Cada paso guarda cómo estaba la página y en qué momento. Al deshacer se vuelve a ese punto y se reponen los cambios
+// que hicieron otras personas desde entonces (p.remotos), así que deshacer solo quita lo tuyo.
+const RELOJ = { t: 0 };
+const foto = (items) => ({ j: JSON.stringify(items), t: RELOJ.t });
+function guardarPaso(p, f) { p.undo.push(f); if (p.undo.length > 300) p.undo.shift(); p.redo = []; }
+function volverA(p, f) {
+  let items = JSON.parse(f.j); const ajenos = (p.remotos || []).filter((o) => o.t > f.t);
+  if (ajenos.length) {
+    const m = new Map(items.map((i) => [i.id || i, i]));
+    for (const o of ajenos) { if (o.j) m.set(o.i, JSON.parse(o.j)); else m.delete(o.i); }
+    items = [...m.values()].sort((a, b) => (a.z ?? 0) - (b.z ?? 0));
+  }
+  p.items = items;
+}
+function snap() { const p = P(); guardarPaso(p, foto(p.items)); }
+function undo() { if (soloVer()) return; commitEditor(); closeGraphPanel(); const p = P(); if (!p.undo.length) return; p.redo.push(foto(p.items)); volverA(p, p.undo.pop()); S.sel = []; changed(); }
+function redo() { if (soloVer()) return; commitEditor(); closeGraphPanel(); const p = P(); if (!p.redo.length) return; p.undo.push(foto(p.items)); volverA(p, p.redo.pop()); S.sel = []; changed(); }
 let saveTimer = 0, dirty = false;
 function changed() {
   if (gp.it && gp.page && !gp.page.items.includes(gp.it)) { gp.it = null; gp.before = null; gp.page = null; gp.playing.clear(); $('#graphPanel').classList.remove('show'); }
-  cacheValid = false; dirty = true; req(); updateHistoryUI(); setTitle();
+  cacheValid = false; dirty = true; req(); updateHistoryUI(); setTitle(); NUBE.cambio();
   clearTimeout(saveTimer); saveTimer = setTimeout(idleSave, 700);
 }
 // El autoguardado serializa toda la pizarra: se hace cuando el navegador está libre y nunca a mitad de un trazo.
@@ -1129,15 +1155,17 @@ function idleSave() {
 function serialize() {
   return JSON.stringify({ app: 'mi-pizarra', version: 1, cur, pages: doc.pages.map((p) => ({ bg: p.bg, board: p.board, view: p.view, items: p.items })), ...(FP.items.length ? { float: FP.items } : {}) });
 }
-let quotaWarned = false;
+let quotaWarned = false, sinRespaldo = false;
 function autosave() {
-  try { localStorage.setItem('mi-pizarra-autosave', serialize()); localStorage.setItem('mi-pizarra-name', filePath || ''); quotaWarned = false; }
-  catch (_) { if (!quotaWarned) { quotaWarned = true; toast('Las imágenes ocupan mucho para el autoguardado: guarda con Ctrl+S'); } }
+  if (NUBE.activa) { NUBE.guardar(); return; } // la pizarra de este dispositivo queda aparte, sin tocar
+  try { localStorage.setItem('mi-pizarra-autosave', serialize()); localStorage.setItem('mi-pizarra-name', filePath || ''); quotaWarned = false; sinRespaldo = false; }
+  catch (_) { sinRespaldo = true; if (!quotaWarned) { quotaWarned = true; toast('Las imágenes ocupan mucho para el autoguardado: guarda con Ctrl+S'); } }
 }
 function loadText(text, path, quiet) {
   try {
     const d = JSON.parse(text);
     if (!d || !Array.isArray(d.pages) || !d.pages.length) throw 0;
+    if (NUBE.activa && NUBE.soltar(false) === false) return false; // un archivo se abre aparte: nunca reemplaza una pizarra compartida
     doc = { pages: d.pages.map((p) => ({ bg: BGS.some((b) => b[0] === p.bg) ? p.bg : 'grid', board: BOARDS[p.board] ? p.board : 'white', items: Array.isArray(p.items) ? p.items : [], undo: [], redo: [], view: p.view && isFinite(p.view.s) ? p.view : null })) };
     for (const pg of doc.pages) { try { migrateErasers(pg); } catch (err) { console.error(err); } }
     cur = clamp(d.cur | 0, 0, doc.pages.length - 1); filePath = path || null; S.sel = []; dirty = false;
@@ -1147,7 +1175,7 @@ function loadText(text, path, quiet) {
   } catch (_) { if (!quiet) toast('No se pudo abrir: archivo no válido'); return false; }
 }
 function setTitle() {
-  document.title = filePath ? `${dirty ? '• ' : ''}${filePath} — Mi Pizarra` : 'Mi Pizarra';
+  document.title = filePath ? `${dirty && !NUBE.activa ? '• ' : ''}${filePath} — Mi Pizarra` : 'Mi Pizarra';
 }
 
 /* ---------- Puntero ---------- */
@@ -1195,6 +1223,7 @@ ovC.addEventListener('pointerdown', (e) => {
   if (e.button === 1 || (e.button === 2 && !(barrel && S.penBtn === 'eraser')) || spaceDown || S.tool === 'hand') { startPan(e); return; }
   const penEraser = e.pointerType === 'pen' && (e.button === 5 || (e.buttons & 32) || (barrel && S.penBtn === 'eraser'));
   if (e.button !== 0 && !penEraser) return;
+  if (penEraser && NUBE.soloVer) return;
   const tool = penEraser ? 'eraser' : S.tool;
   const v = view(); const [wx, wy] = toWorld(e.clientX, e.clientY);
   const id = e.pointerId;
@@ -1783,9 +1812,9 @@ function openEditor(o) {
   const p = P(), v = view();
   let st;
   if (o.item) {
-    const idx = p.items.indexOf(o.item), before = JSON.stringify(p.items);
+    const idx = p.items.indexOf(o.item), before = foto(p.items);
     p.items.splice(idx, 1);
-    st = { x: o.item.x, y: o.item.y, c: o.item.c, size: o.item.size, orig: o.item.s, c0: o.item.c, size0: o.item.size, before, idx, o: o.item.o ?? 1 };
+    st = { x: o.item.x, y: o.item.y, c: o.item.c, size: o.item.size, orig: o.item.s, c0: o.item.c, size0: o.item.size, before, idx, o: o.item.o ?? 1, ...(o.item.id ? { id: o.item.id, z: o.item.z } : {}) };
   } else {
     const size = r2(WIDTHS.text.v / v.s);
     st = { x: o.x, y: o.y - size * 0.65, c: S.color, size, orig: '', before: null, idx: -1, o: S.op };
@@ -1808,9 +1837,10 @@ function commitEditor() {
   const s = ed.value.replace(/\s+$/, ''); const p = P();
   const item = { t: 'text', x: r2(st.x), y: r2(st.y), s, c: st.c, size: st.size };
   if ((st.o ?? 1) < 1) item.o = st.o;
+  if (st.id) { item.id = st.id; item.z = st.z; }
   if (st.before !== null) {
     if (s === st.orig && st.c === st.c0 && st.size === st.size0) { p.items.splice(st.idx, 0, { ...item, s: st.orig }); cacheValid = false; req(); return; }
-    p.undo.push(st.before); p.redo = [];
+    guardarPaso(p, st.before);
     if (s) p.items.splice(st.idx, 0, item);
   } else {
     if (!s) { req(); return; }
@@ -1838,7 +1868,7 @@ function openGraphPanel(it, isNew, page = P()) {
   commitEditor(); closePops(); closeHelp();
   if (S.tool !== 'func' && S.tool !== 'plane') { if (gp.it) closeGraphPanel(); setTool('func'); }
   if (gp.it && gp.it !== it) closeGraphPanel();
-  if (gp.it !== it) { gp.it = it; gp.page = page; gp.before = isNew ? null : JSON.stringify(page.items); }
+  if (gp.it !== it) { gp.it = it; gp.page = page; gp.before = isNew ? null : foto(page.items); }
   exOf(it);
   if (!it.ex.length) it.ex.push({ e: '', c: FX_COLORS[0] });
   buildGPRows(); syncGPOpts(); updateGPStatus();
@@ -1853,7 +1883,7 @@ function closeGraphPanel() {
   const it = gp.it; gp.playing.clear();
   it.ex = it.ex.filter((r) => r.e.trim());
   const pg = gp.page || P();
-  if (gp.before !== null && pg.items.includes(it) && gp.before !== JSON.stringify(pg.items)) { pg.undo.push(gp.before); pg.redo = []; }
+  if (gp.before !== null && pg.items.includes(it) && gp.before.j !== JSON.stringify(pg.items)) { pg.undo.push(gp.before); pg.redo = []; }
   gp.it = null; gp.before = null; gp.page = null;
   $('#graphPanel').classList.remove('show');
   if (fpShifted) { fpShifted = false; fpLayout(); }
@@ -1867,7 +1897,7 @@ function graphDone() {
   if (pg === FPAGE) fpDraw();
   req();
 }
-function gpChanged() { cacheValid = false; req(); if (gp.page === FPAGE) fpDraw(); updateGPStatus(); clearTimeout(saveTimer); saveTimer = setTimeout(autosave, 700); dirty = true; }
+function gpChanged() { NUBE.cambio(); cacheValid = false; req(); if (gp.page === FPAGE) fpDraw(); updateGPStatus(); clearTimeout(saveTimer); saveTimer = setTimeout(autosave, 700); dirty = true; }
 function buildGPRows() {
   const box = $('#gpRows'); box.textContent = '';
   gp.it.ex.forEach((r, i) => {
@@ -2558,7 +2588,7 @@ function fpUp(e) {
 function fpUndo() {
   if (gp.page === FPAGE) closeGraphPanel();
   if (!FP.undo.length) { toast('Nada que deshacer en la pizarra flotante'); return; }
-  FP.redo.push(FP.items); const prev = FP.undo.pop(); FP.items = typeof prev === 'string' ? JSON.parse(prev) : prev; fpChanged();
+  FP.redo.push(FP.items); const prev = FP.undo.pop(); FP.items = prev.j ? JSON.parse(prev.j) : prev; fpChanged();
 }
 function fpClear() { if (!FP.items.length) return; if (gp.page === FPAGE) closeGraphPanel(); fpSnap(); FP.items = []; FP.v = { x: 0, y: 0, s: 1 }; fpChanged(); toast('Pizarra flotante limpia · Deshacer la recupera'); }
 // Copia lo escrito a la página actual, con el mismo tamaño en pantalla y centrado donde estás mirando.
@@ -2592,7 +2622,7 @@ document.body.appendChild(pdfInput);
 pdfInput.addEventListener('change', () => { const f = pdfInput.files[0]; pdfInput.value = ''; if (f) importPdf(f); });
 let pdfBusy = false;
 async function importPdf(file) {
-  if (pdfBusy) return; pdfBusy = true;
+  if (pdfBusy || soloVer()) return; pdfBusy = true;
   commitEditor(); if (gp.it) closeGraphPanel();
   try {
     toast('Abriendo PDF…');
@@ -2645,6 +2675,7 @@ function fileToDataURL(file) {
 async function insertImages(files, at) {
   files = [...files].filter((f) => f && ((f.type && f.type.startsWith('image/')) || /\.(png|jpe?g|gif|webp|bmp|svg)$/i.test(f.name || '')));
   if (!files.length) return false;
+  if (soloVer()) return true;
   commitEditor();
   const v = view(); const added = [];
   let [cx, cy] = at || toWorld(W / 2, H / 2);
@@ -2719,9 +2750,10 @@ window.addEventListener('keydown', (e) => {
 /* ---------- Páginas ---------- */
 function afterPageChange() { if (gp.it && gp.page !== FPAGE && !P().items.includes(gp.it)) closeGraphPanel(); syncColorToBoard(); S.sel = []; live = null; act = null; cacheValid = false; updatePageUI(); updateHistoryUI(); updateZoomUI(); updateBgPop(); setTitle(); req(); if (FP.open) fpDraw(); }
 function goPage(i) { commitEditor(); const n = clamp(i, 0, doc.pages.length - 1); if (n === cur) return; cur = n; syncColorToBoard(); afterPageChange(); autosave(); }
-function addPage() { commitEditor(); const np = mkPage(P()); np.view = null; doc.pages.splice(cur + 1, 0, np); cur++; afterPageChange(); changed(); toast(`Página ${cur + 1} creada`); }
-function dupPage() { commitEditor(); const p = P(); const np = mkPage(p); np.items = JSON.parse(JSON.stringify(p.items)); doc.pages.splice(cur + 1, 0, np); cur++; afterPageChange(); changed(); toast('Página duplicada'); }
+function addPage() { if (soloVer()) return; commitEditor(); const np = mkPage(P()); np.view = null; doc.pages.splice(cur + 1, 0, np); cur++; afterPageChange(); changed(); toast(`Página ${cur + 1} creada`); }
+function dupPage() { if (soloVer()) return; commitEditor(); const p = P(); const np = mkPage(p); np.items = JSON.parse(JSON.stringify(p.items)); doc.pages.splice(cur + 1, 0, np); cur++; afterPageChange(); changed(); toast('Página duplicada'); }
 function delPage() {
+  if (soloVer()) return;
   commitEditor();
   if (doc.pages.length === 1) { if (P().items.length) { snap(); P().items = []; S.sel = []; changed(); toast('Página limpiada'); } return; }
   if (P().items.length && !confirm(`¿Eliminar la página ${cur + 1}? Esta acción no se puede deshacer.`)) return;
@@ -2810,6 +2842,7 @@ const baseName = () => filePath || 'Mi Pizarra';
 let fileHandle = null;
 async function save(as) {
   commitEditor();
+  if (NUBE.activa && !as) { NUBE.cambio(); toast(NUBE.soloVer ? 'Esta pizarra la guarda su dueño' : 'Se guarda sola en tu cuenta ✓'); return; }
   const data = serialize();
   if (window.showSaveFilePicker) {
     try {
@@ -2837,7 +2870,8 @@ async function openFile() {
 $('#fileInput').addEventListener('change', async (e) => { const f = e.target.files[0]; if (f) { fileHandle = null; loadText(await f.text(), f.name.replace(/\.(pizarra|json)$/i, '')); } e.target.value = ''; });
 function newDoc() {
   commitEditor();
-  if (!confirm('¿Crear una pizarra nueva? Lo que no hayas guardado en un archivo se perderá.')) return;
+  if (NUBE.activa) { if (NUBE.soltar(true) === false || (doc.pages.length === 1 && !P().items.length)) return; }
+  if (!confirm('¿Crear una pizarra nueva? Lo que no hayas guardado en un archivo o en tu cuenta se perderá.')) return;
   doc = { pages: [mkPage()] }; cur = 0; filePath = null; fileHandle = null; dirty = false; afterPageChange(); changed();
 }
 function toggleFull() { if (document.fullscreenElement) document.exitFullscreen(); else document.documentElement.requestFullscreen(); }
@@ -3067,6 +3101,7 @@ function buildPresets() {
   const gb = $('#tools > .tgroup[data-group=pens]'); if (gb) paintGroupButton(gb, TGROUPS[1]);
 }
 function setTool(t) {
+  if (NUBE.soloVer && t !== 'laser') t = 'hand';
   if (t !== 'text') commitEditor();
   if (gp.it && t !== 'func' && t !== 'plane') closeGraphPanel();
   if (mx.st && t !== 'math') commitMath();
@@ -3258,15 +3293,16 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.pop') 
 
 function buildMenu() {
   const items = [
+    ['user', 'Mis pizarras y mi cuenta', '', () => NUBE.abrirPanel()], ['users', 'Compartir esta pizarra…', '', () => NUBE.guardarEnCuenta(true)], null,
     ['file', 'Nueva pizarra', '', newDoc], ['open', 'Abrir…', 'Ctrl+O', openFile], ['save', 'Guardar', 'Ctrl+S', () => save(false)],
-    ['save', 'Guardar como…', 'Ctrl+Mayús+S', () => save(true)], null,
+    ['save', 'Guardar como archivo…', 'Ctrl+Mayús+S', () => save(true)], null,
     ['pdf', 'Abrir PDF como páginas…', '', () => pdfInput.click()],
     ['imgadd', 'Insertar imagen desde archivo…', '', () => imgInput.click()],
     ['copy', 'Pegar imagen copiada', 'Ctrl+V', () => pasteFromClipboardAPI(true)], null,
     ['image', 'Exportar página como imagen (PNG)', '', exportPNG], ['pdf', 'Exportar esta página a PDF', '', () => exportPDF(true)], ['pdf', 'Exportar todas las páginas a PDF', 'Ctrl+P', () => exportPDF(false)], null,
     ['full', 'Pantalla completa', 'F11', toggleFull], ['present', 'Modo presentación (ocultar barras)', 'Tab', togglePresent], ['help', 'Atajos de teclado', 'F1', showHelp], null,
     ...(isStandalone() ? [] : [['install', 'Instalar Mi Pizarra como app', '', installApp]]),
-    ['share', 'Compartir Mi Pizarra', '', shareApp],
+    ['share', 'Recomendar Mi Pizarra', '', shareApp],
     ['tools', 'Restablecer barra de herramientas', '', resetBar], ['sparkle', 'Novedades', '', openHistory],
     ['info', 'Acerca de Mi Pizarra', '', openAbout]
   ];
@@ -3282,8 +3318,9 @@ function updateBgPop() {
   const p = P(), m = $('#bgPop');
   m.innerHTML = `<h4>Fondo</h4>` + BGS.map(([id, n]) => `<button class="item${p.bg === id ? ' on' : ''}" data-bg="${id}">${n}</button>`).join('') +
     `<hr><h4>Color de la pizarra</h4><div class="boardsw">` + Object.entries(BOARDS).map(([id, b]) => `<button title="${b.name}" data-board="${id}" class="${p.board === id ? 'on' : ''}" style="background:${b.bg}"></button>`).join('') + `</div>`;
-  m.querySelectorAll('[data-bg]').forEach((b) => (b.onclick = () => { P().bg = b.dataset.bg; updateBgPop(); changed(); }));
+  m.querySelectorAll('[data-bg]').forEach((b) => (b.onclick = () => { if (soloVer()) return; P().bg = b.dataset.bg; updateBgPop(); changed(); }));
   m.querySelectorAll('[data-board]').forEach((b) => (b.onclick = () => {
+    if (soloVer()) return;
     const old = BOARDS[P().board]; P().board = b.dataset.board; if (FP.open) fpDraw();
     void old; syncColorToBoard(); cacheValid = false;
     buildColors(); updateBgPop(); changed();
@@ -3347,7 +3384,7 @@ $('#kpClose').onclick = closeHelp;
 /* ---------- Teclado ---------- */
 /* Barra flotante sobre la selección */
 function selAction(kind) {
-  const items = P().items; if (!S.sel.length) return;
+  const items = P().items; if (!S.sel.length || soloVer()) return;
   if (kind === 'lock') {
     const lockNow = !S.sel.every((i) => i.locked);
     snap(); for (const it of S.sel) { if (lockNow) it.locked = true; else delete it.locked; }
@@ -3379,7 +3416,7 @@ function deleteSel() {
   if (!S.sel.length) return; if (gp.it && S.sel.includes(gp.it)) closeGraphPanel(); snap(); const set = new Set(S.sel); P().items = P().items.filter((i) => !set.has(i)); S.sel = []; changed(); }
 function copySel() { if (S.sel.length) { clipboard = JSON.stringify(S.sel); toast('Copiado'); } }
 function paste(offset = 30) {
-  if (!clipboard) return; const items = JSON.parse(clipboard); const o = offset / view().s;
+  if (!clipboard || soloVer()) return; const items = JSON.parse(clipboard); const o = offset / view().s;
   for (const it of items) delete it.locked;
   snap(); for (const it of items) { moveItem(it, o, o); P().items.push(it); }
   clipboard = JSON.stringify(items); setTool('select'); S.sel = items; changed();
@@ -3488,7 +3525,7 @@ function wire() {
   $('#btnBg').onclick = (e) => { updateBgPop(); togglePop('#bgPop', e.currentTarget); };
   $('#btnAssist').onclick = (e) => togglePop('#assistPop', e.currentTarget);
   $('#btnUndo').onclick = undo; $('#btnRedo').onclick = redo;
-  $('#btnClear').onclick = () => { commitEditor(); if (!P().items.length) return; snap(); P().items = []; S.sel = []; changed(); toast('Página limpiada (Ctrl+Z para deshacer)'); };
+  $('#btnClear').onclick = () => { if (soloVer()) return; commitEditor(); if (!P().items.length) return; snap(); P().items = []; S.sel = []; changed(); toast('Página limpiada (Ctrl+Z para deshacer)'); };
   $('#pgPrev').onclick = () => goPage(cur - 1); $('#pgNext').onclick = () => goPage(cur + 1);
   $('#pgAdd').onclick = addPage; $('#pgDup').onclick = dupPage; $('#pgDel').onclick = delPage;
   $('#zIn').onclick = () => zoomAt(1.2, W / 2, H / 2); $('#zOut').onclick = () => zoomAt(1 / 1.2, W / 2, H / 2);
@@ -3501,6 +3538,15 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.7.0', items: [
+    ['👤', 'Crea tu cuenta y guarda tus pizarras: entra desde cualquier dispositivo y sigue donde ibas. Se guardan solas.'],
+    ['🔗', 'Comparte una pizarra con un enlace y decide si los demás solo la ven o también pueden escribir. No necesitan cuenta.'],
+    ['✍️', 'Trabajen en vivo: ves el cursor y los trazos de cada persona mientras los hace.'],
+    ['↩️', 'Deshacer solo quita lo tuyo, nunca lo que hicieron los demás.'],
+    ['🧮', 'El Asistente ahora resuelve ejercicios con procedimiento: ecuaciones, sistemas, desigualdades, derivadas, integrales, límites, factorización y geometría.'],
+    ['📍', '«Analiza x^3 - 3x» saca dominio, raíces, máximos, mínimos y asíntotas, y los marca en la gráfica.'],
+    ['✦', 'Entiende varios pedidos juntos («grafica x^2 y su derivada»), recuerda de qué función hablan y también borra, pinta y cambia de página.']
+  ] },
   { v: '1.6.1', items: [
     ['🔍', 'En el celular vuelven los botones de zoom: + y − a la derecha, encima del Asistente. Toca el porcentaje para volver al 100 %.']
   ] },
@@ -3674,6 +3720,9 @@ function mostrar(items) {
   const [x1, y1, x2, y2] = visible();
   if (b[0] >= x1 && b[1] >= y1 && b[2] <= x2 && b[3] <= y2) return;
   const v = view(), izq = izqChat();
+  // Si no cabe, se aleja lo necesario (sin pasar de 35 %, que ya no se lee).
+  v.s = Math.min(v.s, Math.max(0.35, Math.min((W - izq - 48) / (b[2] - b[0]), (H - 170) / (b[3] - b[1]))));
+  updateZoomUI();
   v.x = Math.round((izq + W) / 2 - ((b[0] + b[2]) / 2) * v.s); v.y = Math.round(H / 2 - ((b[1] + b[3]) / 2) * v.s);
   cacheValid = false;
 }
@@ -3715,7 +3764,8 @@ const ACCIONES = {
     const it = { t: 'plane', x1: x, y1: y, x2: x + w, y2: y + h, c: S.color, w: 2, grid: true, ex, params: {}, u: GRID, kx: 1, ky: 1 };
     P().items.push(it); out.nuevos.push(it);
     if (malas.length) out.avisos.push('No pude leer: ' + malas.join(', '));
-    return fns.length ? `Gráfica con ${fns.length} ${fns.length === 1 ? 'función' : 'funciones'}` : 'Plano cartesiano';
+    const n = fns.filter((e) => parseRow(e).kind === 'fn').length;
+    return !fns.length ? 'Plano cartesiano' : n > 1 ? `Gráfica con ${n} funciones` : 'Gráfica';
   },
   // { tipo:'agregar_funcion', funcion:'g(x) = 2x' }  → a la gráfica elegida o a la última
   agregar_funcion(a, out) {
@@ -3741,9 +3791,9 @@ const ACCIONES = {
   // { tipo:'formula', latex:'a^2 + b^2 = c^2' }
   formula(a, out) {
     const tex = String(a.latex || '').trim(); if (!tex) throw new Error('falta «latex»');
-    const v = view(), size = r2a(WIDTHS.text.v * 1.25 / v.s);
-    const [x, y] = hueco(Math.min(tex.length * size * 0.5, 600), size * 2);
-    const it = { t: 'math', tex, x, y, size, c: a.color || S.color };
+    const v = view(), size = r2a(+a.tamano || WIDTHS.text.v * (/\\begin/.test(tex) ? 0.85 : 1.25) / v.s);
+    const it = { t: 'math', tex, x: 0, y: 0, size, c: a.color || S.color }, [, , w, h] = mathBox(it);
+    [it.x, it.y] = hueco(w, h);
     P().items.push(it); out.nuevos.push(it);
     return 'Fórmula';
   },
@@ -3755,25 +3805,83 @@ const ACCIONES = {
     const it = { t: a.forma, x1: x, y1: y + (h ? 0 : GRID / 2), x2: x + w, y2: y + (h || GRID / 2), c: a.color || S.color, w: r2a(WIDTHS.shape.v / view().s) };
     P().items.push(it); out.nuevos.push(it);
     return 'Figura';
-  }
+  },
+  // { tipo:'borrar', que:'todo'|'seleccion'|'ultimo'|'graficas'|'textos'|'formulas'|'figuras'|'imagenes'|'trazos' }
+  borrar(a, out) {
+    const l = cuales(a.que || 'seleccion', out); if (!l.length) throw new Error('no hay nada para borrar');
+    const s = new Set(l); P().items = P().items.filter((i) => !s.has(i)); S.sel = S.sel.filter((i) => !s.has(i));
+    out.nuevos = out.nuevos.filter((i) => !s.has(i)); out.cambio = true;
+    return l.length === 1 ? 'Borré 1 elemento' : `Borré ${l.length} elementos`;
+  },
+  // { tipo:'color', color:'#e03131', que?:'seleccion' }
+  color(a, out) {
+    if (!/^#[0-9a-f]{6}$/i.test(a.color || '')) throw new Error('falta «color»');
+    const l = cuales(a.que || 'seleccion', out).filter((i) => i.t !== 'image'); if (!l.length) throw new Error('no hay nada para pintar');
+    for (const i of l) { if (i.t === 'plane' && exOf(i).some((r) => parseRow(r.e).kind === 'fn')) exOf(i).filter((r) => parseRow(r.e).kind === 'fn').slice(-1)[0].c = a.color; else i.c = a.color; }
+    out.cambio = true; return 'Color cambiado';
+  },
+  // { tipo:'escalar', factor:1.5, que?:'seleccion' }
+  escalar(a, out) {
+    const k = clamp(+a.factor || 1.4, 0.2, 5), l = cuales(a.que || 'seleccion', out); if (!l.length) throw new Error('no hay nada para cambiar de tamaño');
+    for (const i of l) {
+      const [x, y] = bbox(i), f = (n, o) => r2a(o + (n - o) * k);
+      if (i.t === 'text' || i.t === 'math') i.size = r2a(i.size * k);
+      else if (i.pts) i.pts = i.pts.map((p) => [f(p[0], x), f(p[1], y), ...p.slice(2)]);
+      else if ('x1' in i) { i.x2 = f(i.x2, i.x1); i.y2 = f(i.y2, i.y1); }
+    }
+    out.cambio = true; return k > 1 ? 'Más grande' : 'Más pequeño';
+  },
+  // { tipo:'quitar_funcion' }  → la última de la gráfica elegida
+  quitar_funcion(a, out) {
+    const planos = P().items.filter((i) => i.t === 'plane'), it = S.sel.find((i) => i.t === 'plane') || planos[planos.length - 1];
+    if (!it || !exOf(it).length) throw new Error('no hay una gráfica con funciones');
+    const q = it.ex.pop(); out.cambio = true; return 'Función quitada: ' + q.e;
+  },
+  // { tipo:'pagina', a:'nueva'|'siguiente'|'anterior'|3 }
+  pagina(a, out) {
+    out.cerrar();
+    if (a.a === 'nueva') addPage(); else goPage(a.a === 'siguiente' ? cur + 1 : a.a === 'anterior' ? cur - 1 : (+a.a || 1) - 1);
+    out.abrir(); return `Página ${cur + 1}`;
+  },
+  // { tipo:'fondo', fondo?:'blank'|'grid'|'lines'|'dots'|'plane', tablero?:'white'|'cream'|'chalk'|'dark' }
+  fondo(a, out) {
+    if (a.fondo && BGS.some((b) => b[0] === a.fondo)) P().bg = a.fondo;
+    if (a.tablero && BOARDS[a.tablero]) { P().board = a.tablero; syncColorToBoard(); if (FP.open) fpDraw(); }
+    updateBgPop(); cacheValid = false; out.pinta = true; return 'Fondo cambiado';
+  },
+  deshacer(a, out) { out.cerrar(); if (!P().undo.length) { out.abrir(); throw new Error('no hay nada que deshacer'); } undo(); out.abrir(); return 'Deshecho'; },
+  rehacer(a, out) { out.cerrar(); if (!P().redo.length) { out.abrir(); throw new Error('no hay nada que rehacer'); } redo(); out.abrir(); return 'Rehecho'; }
 };
+// A qué elementos se refiere el chat: «lo seleccionado» (o lo último, si no hay nada elegido), «las gráficas»…
+const CLASES = { graficas: ['plane'], textos: ['text'], formulas: ['math'], figuras: ['rect', 'ellipse', 'triangle', 'line', 'arrow', 'poly'], imagenes: ['image'], trazos: ['stroke'] };
+function cuales(que, out) {
+  if (que === 'seleccion' && out.nuevos.length) return out.nuevos.slice(); // lo que se acaba de dibujar en el mismo pedido
+  const l = P().items.filter((i) => !i.er);
+  if (que === 'todo') return P().items.slice();
+  if (CLASES[que]) return l.filter((i) => CLASES[que].includes(i.t));
+  return que === 'seleccion' && S.sel.length ? S.sel.slice() : l.slice(-1);
+}
 
 // Ejecuta una lista de acciones como UN solo paso de deshacer.
 function ejecutar(acciones) {
   const lista = (Array.isArray(acciones) ? acciones : [acciones]).filter(Boolean);
   const out = { hechas: [], avisos: [], nuevos: [] };
   if (!lista.length) return out;
+  if (NUBE.soloVer) { out.avisos.push('Solo puedes ver esta pizarra'); return out; }
   commitEditor(); if (gp.it) closeGraphPanel();
-  const antes = JSON.stringify(P().items);
+  let antes = foto(P().items), pag = P();
+  // Cambiar de página o deshacer cierra el paso que iba y abre otro.
+  out.cerrar = () => { if (out.nuevos.length || out.cambio) { guardarPaso(pag, antes); changed(); } out.nuevos = []; out.cambio = false; };
+  out.abrir = () => { pag = P(); antes = foto(pag.items); };
   for (const a of lista) {
     const fn = ACCIONES[a && a.tipo];
     if (!fn) { out.avisos.push('Acción desconocida: ' + (a && a.tipo)); continue; }
     try { out.hechas.push(fn(a, out)); } catch (e) { out.avisos.push(`${a.tipo}: ${e.message || e}`); }
   }
   if (out.nuevos.length) {
-    const p = P(); p.undo.push(antes); if (p.undo.length > 300) p.undo.shift(); p.redo = [];
+    guardarPaso(pag, antes);
     setTool('select'); S.sel = out.nuevos.slice(); mostrar(out.nuevos); changed(); updateSelBar();
-  }
+  } else if (out.cambio) { guardarPaso(pag, antes); changed(); drawOverlay(); updateSelBar(); } else if (out.pinta) changed();
   return out;
 }
 
@@ -3782,7 +3890,7 @@ function contexto() {
   const p = P();
   return {
     pagina: cur + 1, paginas: doc.pages.length,
-    graficas: p.items.filter((i) => i.t === 'plane').map((i) => ({ funciones: (i.ex || i.fx || []).map((r) => r.e), seleccionada: S.sel.includes(i) })),
+    graficas: p.items.filter((i) => i.t === 'plane').map((i) => ({ funciones: (i.ex || i.fx || []).map((r) => r.e), seleccionada: S.sel.includes(i), parametros: Object.fromEntries(Object.entries(i.params || {}).map(([k, q]) => [k, q.v])) })),
     textos: p.items.filter((i) => i.t === 'text').map((i) => i.s).slice(-10),
     formulas: p.items.filter((i) => i.t === 'math').map((i) => i.tex).slice(-10),
     seleccion: S.sel.map((i) => i.t),
@@ -3791,8 +3899,20 @@ function contexto() {
 }
 
 
+// Lo que usa nube.js para sincronizar la pizarra.
+const interno = {
+  NUBE, S, FP, BOARDS, BGS, RELOJ, gp, mx, P, W: () => W, H: () => H, ico, toast, clamp, bbox, unionBox, drawSafe, mkPage, migrateErasers,
+  get doc() { return doc; }, set doc(d) { doc = d; }, get cur() { return cur; }, set cur(n) { cur = n; },
+  get act() { return act; }, get live() { return live; }, get hover() { return hover; }, get edState() { return edState; }, get sinRespaldo() { return sinRespaldo; },
+  toWorld, toScreen, afterPageChange, updatePageUI, updateHistoryUI, updateBgPop, syncColorToBoard, commitEditor, closeGraphPanel, closePops, closeHelp, setTool, autosave, drawOverlay, req,
+  nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, repintar() { cacheValid = false; req(); }, loadText
+};
 window.MiPizarra = {
-  ejecutar, contexto, acciones: Object.keys(ACCIONES), historial: [],
+  interno,
+  ejecutar, contexto,
+  // Antes de dibujar fórmulas: así ya se sabe cuánto miden y no se enciman.
+  async preparar(acciones) { if ((acciones || []).some((a) => a && a.tipo === 'formula')) await Promise.race([loadMathJax().catch(() => {}), new Promise((ok) => setTimeout(ok, 6000))]); },
+  acciones: Object.keys(ACCIONES), historial: [],
   ui: { icono: ico, cerrarPaneles() { commitEditor(); closePops(); if (gp.it) graphDone(); } }
 };
 

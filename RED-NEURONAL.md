@@ -28,8 +28,10 @@ La red **no dibuja**: solo decide *qué* hay que hacer y lo devuelve como accion
 
 ## Cómo está hecha
 
-1. **La red decide qué pide el usuario.** Es una red pequeña (entrada de n-gramas de letras → 32 neuronas → 8 salidas) entrenada en Python con numpy. Clasifica el mensaje en `grafica`, `describe`, `agregar`, `plano`, `formula`, `texto`, `figura` o `charla`. Pesa ~240 KB, corre en el navegador sin librerías y funciona sin internet. Aguanta errores de escritura («grafik», «parabola», sin tildes).
+1. **La red decide qué pide el usuario.** Es una red pequeña (entrada de n-gramas de letras → 40 neuronas → 19 salidas) entrenada en Python con numpy. Clasifica el mensaje en `grafica`, `describe`, `agregar`, `plano`, `formula`, `texto`, `figura`, `charla`, `editar` o un ejercicio (`resolver`, `derivar`, `integrar`, `limite`, `tangente`, `algebra`, `calcular`, `tabla`, `analizar`, `cruces`). Las palabras que no dejan duda («factoriza», «derivada de») se deciden antes con reglas. Pesa ~390 KB, corre en el navegador sin librerías y funciona sin internet. Aguanta errores de escritura («grafik», «parabola», sin tildes).
 2. **Después se sacan los datos.** Si es `describe` («cuadrática con cortes en -1 y 1 y un hueco en 3»), `red-neuronal.js` lee raíces, vértice, puntos, pendiente, asíntotas, huecos, amplitud, periodo, base y desplazamientos, y arma la función exacta para el motor de gráficas (`f(x) = a(x + 1)(x - 1)(x - 3)/(x - 3)`, el deslizador `a = 1` y el punto del hueco). Cuando los datos no alcanzan para una sola función, deja un deslizador. Cuando se contradicen, lo explica en vez de graficar.
+
+3. **Los ejercicios los resuelve álgebra exacta, no la red.** `ejercicios.js` saca la expresión del mensaje y `matematicas.js` (fracciones y raíces exactas, derivadas, integrales, polinomios, límites) hace la cuenta y el procedimiento. Las integrales se comprueban derivando antes de mostrarlas. Pruebas: `node tests/asistente.test.js`.
 
 Si el modelo no carga (por ejemplo, abriendo `index.html` con doble clic), el chat sigue funcionando con palabras clave.
 
@@ -85,6 +87,11 @@ Medidas en **cuadros** de la cuadrícula (1 cuadro = 40 px a 100 % de zoom). Lo 
 | `formula` | `latex: string` | `{ tipo: 'formula', latex: '\\frac{-b \\pm \\sqrt{b^2-4ac}}{2a}' }` |
 | `texto` | `texto: string`, `tamano?`, `color?` | `{ tipo: 'texto', texto: 'Vértice en (0, −3)' }` |
 | `figura` | `forma: 'rect' \| 'ellipse' \| 'triangle' \| 'line' \| 'arrow'`, `ancho?`, `alto?`, `color?` | `{ tipo: 'figura', forma: 'ellipse', ancho: 4, alto: 4 }` |
+
+| `borrar`, `color`, `escalar` | `que?: 'seleccion' \| 'todo' \| 'ultimo' \| 'graficas' \| 'textos' \| 'formulas' \| 'figuras'`, `color`, `factor` | `{ tipo: 'color', color: '#e03131' }` |
+| `quitar_funcion`, `deshacer`, `rehacer` | | `{ tipo: 'deshacer' }` |
+| `pagina` | `a: 'nueva' \| 'siguiente' \| 'anterior' \| número` | `{ tipo: 'pagina', a: 'nueva' }` |
+| `fondo` | `fondo?: 'blank' \| 'grid' \| 'lines' \| 'dots' \| 'plane'`, `tablero?: 'white' \| 'cream' \| 'chalk' \| 'dark'` | `{ tipo: 'fondo', tablero: 'chalk' }` |
 
 Una `grafica` sin funciones (`funciones: []`) es un plano cartesiano vacío.
 

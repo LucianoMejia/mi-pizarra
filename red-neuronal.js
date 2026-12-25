@@ -1,9 +1,10 @@
 /* Mi Pizarra — red neuronal del Asistente (guía: RED-NEURONAL.md).
 
    1. La red (modelo/intenciones.json, entrenada con entrenamiento/entrenar.py) decide qué pide
-      el usuario: grafica, describe, agregar, plano, formula, texto, figura o charla.
+      el usuario: grafica, describe, agregar, plano, formula, texto, figura, charla, o un ejercicio
+      (resolver, derivar, integrar, limite, tangente, algebra, calcular, tabla, analizar, cruces, geometria) o editar.
    2. Según eso se sacan los datos del mensaje. Lo de «describe» («parábola con raíces en -1 y 1
-      y un hueco en 3») se convierte en funciones en la parte de Descripciones.
+      y un hueco en 3») se convierte en funciones en la parte de Descripciones. Los ejercicios los hace ejercicios.js.
    Si el modelo no carga (por ejemplo, abriendo index.html con doble clic) se decide con reglas. */
 (() => {
   'use strict';
@@ -32,9 +33,37 @@
     return { intencion, confianza: probs[intencion], probs };
   }
 
+  // Palabras que no dejan duda. Va antes que la red.
+  function ejercicio(t) {
+    const suma = /\b(agreg|anad|ponle|sumale|metele)/.test(t);
+    if (/^(?:deshaz|deshacer|rehaz|rehacer|borra|elimina|quita|limpia|vacia)\w*\b/.test(t) || /\b(?:pagina (?:nueva|siguiente|anterior|0+)|(?:nueva|siguiente|otra) pagina)\b/.test(t)) return 'editar';
+    if (/\b(?:pinta|colorea)|\bcambi\w* (?:el |la |los |las )?(?:color|fondo|tablero|pizarra)|\bmas (?:grande|pequen)|^(?:agranda|achica)/.test(t) && !/\bcirculo|\bcuadrado|\btriangulo|\brectangulo|\bflecha|\belipse/.test(t)) return 'editar';
+    if (/\btangente (?:a|de|en)\b/.test(t) && /\brecta|\ben /.test(t)) return 'tangente';
+    if (/\bcruzan|\bintersecc?ion|\bse cortan|\bintersecan/.test(t)) return 'cruces';
+    if (!suma && /\bderiv(?:a|ar|ada|ala|alo|ame|e)s?\b/.test(t)) return 'derivar';
+    if (/\bintegr(?:a|al|ar|ala|ame|e)\b|\bantiderivada|\barea bajo\b|\barea entre\b/.test(t)) return 'integrar';
+    if (/\blimite\b.*(?:tiende|en|->|→)|^lim\b/.test(t)) return 'limite';
+    if (/\bfactor(?:iza|izar|izala|izame|ice)\b|\bsimplifi(?:ca|car|cala|came)\b|\bdesarroll(?:a|ar|ala|ame)\b|\bexpand(?:e|ir|elo)\b/.test(t)) return 'algebra';
+    if (/\b(?:hipotenusa|catetos?)\b.*0/.test(t) || (/\b(?:area|perimetro|volumen|longitud)\b.*\b(?:circul|circunf|cuadrad|rectang|triang|esfera|cilindr|cubo|cono|trapeci)/.test(t) && /0/.test(t))) return 'geometria';
+    if (/\btabla\b/.test(t)) return 'tabla';
+    if (/\bres(?:u?e?|o)l[vb]|\bdespej|\bsolucion(?:a|ar|es)?\b|\bsistema de\b/.test(t)) return 'resolver';
+    if (/\banaliz|\bestudia (?:la|esta)|\b(?:dominio|rango|asintotas?|raices|ceros|vertice|maximos?|minimos?|extremos|puntos criticos|inflexion|cortes) (?:y [a-z ]+ )?(?:de|del)\b|\bmarca\w* (?:las|los|el|la|sus?)\b|\bcual(?:es)? (?:es|son) (?:el|la|los|las|sus?) (?:dominio|rango|raices|vertice|ceros|asintota|maximo|minimo)|^(?:sus? |el |la |los |las )?(?:raices|dominio|rango|vertice|ceros|asintotas|maximos y minimos|maximos|minimos|puntos criticos)$/.test(t)) return 'analizar';
+    if (/^(?:cuanto (?:es|da|vale)|calcula|calculame|evalua)\b|\d\s*%\s*de\b/.test(t)) return 'calcular';
+    return null;
+  }
+  // Un mensaje que es solo matemáticas: «2x + 1 = 5» se resuelve, «3/4 + 2» se calcula y lo demás se grafica.
+  function soloMate(mensaje) {
+    const E = window.Ejercicios, ex = E.extraer(mensaje), w = ex.palabras; if (!ex.length || ex.reduce((s, q) => s + q.j - q.i + 1, 0) < w.length - ex.length + 1) return null;
+    if (/^\s*(?:[a-z]\s*\(\s*x\s*\)|y)\s*[=<>]/i.test(mensaje) && !/=.*=/.test(mensaje)) return null;
+    const v = (q) => window.Algebra.variables(q.e || window.Algebra.S(q.l, q.r)), q = ex[0];
+    if (q.op) { const vs = [...v(q)]; return ex.length > 1 || (vs.length === 1 && !(q.op === '=' && window.Algebra.texto(window.Algebra.simp(q.l)) === 'x' && !window.Algebra.variables(q.r).size) && vs[0] !== 'y') ? 'resolver' : null; }
+    return ex.length === 1 && !v(q).size && /[+\-*/^(]|sqrt/.test(q.s) ? 'calcular' : null;
+  }
+
   // Sin modelo (o si la red duda mucho) se decide con palabras clave.
   function adivinar(mensaje) {
     const t = normalizar(mensaje);
+    const ej = ejercicio(t); if (ej) return ej;
     if (/^(hola|gracias|buen[oa]s|ok|vale|chao|adios|ayuda|que puedes|quien eres)\b/.test(t)) return 'charla';
     if (/\b(agrega|agregale|anade|anadele|ponle|sumale|metele|tambien)\b/.test(t)) return 'agregar';
     if (/\b(formula|ecuacion|latex)\b/.test(t)) return 'formula';
@@ -532,16 +561,54 @@
   const FORMAS = [[/circulo|circunferencia/, 'ellipse', 4, 4], [/elipse|ovalo/, 'ellipse', 6, 4], [/cuadrado/, 'rect', 4, 4], [/rectangulo/, 'rect', 6, 4],
     [/triangulo/, 'triangle', 5, 4], [/flecha/, 'arrow', 6], [/linea|recta|segmento/, 'line', 6]];
   function figura(mensaje) {
-    const t = normalizar(mensaje), f = FORMAS.find(([re]) => re.test(t));
-    if (!f) return null;
-    const k = /grande/.test(t) ? 1.6 : /pequen|chiquit|peque/.test(t) ? 0.6 : 1;
-    return { texto: 'Listo, ya está la figura.', acciones: [{ tipo: 'figura', forma: f[1], ancho: Math.round(f[2] * k), alto: Math.round((f[3] || 0) * k) || undefined }] };
+    const t = normalizar(mensaje), acciones = [], crudo = limpiar(mensaje);
+    const med = crudo.match(/(\d+(?:[.,]\d+)?)\s*(?:x|por)\s*(\d+(?:[.,]\d+)?)/), rad = crudo.match(/radio\s+(?:de\s+)?(\d+(?:[.,]\d+)?)/), lado = crudo.match(/lado\s+(?:de\s+)?(\d+(?:[.,]\d+)?)/);
+    const n = (s) => parseFloat(s.replace(',', '.')), k = /grande/.test(t) ? 1.6 : /pequen|chiquit|peque/.test(t) ? 0.6 : 1;
+    // Cada figura con su cantidad y su color: «dos círculos rojos y una flecha azul»
+    for (const parte of crudo.split(/\s(?:y|e)\s|,/)) {
+      const f = FORMAS.find(([re]) => re.test(parte)); if (!f) continue;
+      const cuantas = Math.min(12, Math.max(1, +(parte.match(/(?:^|\s)(\d+)\s+(?=[a-z]*\s*(?:circul|circunf|elips|oval|cuadr|rect|triang|flech|line|segm))/) || [])[1] || 1));
+      const a = { tipo: 'figura', forma: f[1], ancho: Math.round(f[2] * k), alto: Math.round((f[3] || 0) * k) || undefined };
+      if (rad) a.ancho = a.alto = 2 * n(rad[1]); else if (lado) a.ancho = a.alto = n(lado[1]); else if (med) { a.ancho = n(med[1]); a.alto = n(med[2]); }
+      const c = colorEn(parte); if (c) a.color = c;
+      for (let i = 0; i < cuantas; i++) acciones.push({ ...a });
+    }
+    return acciones.length ? { texto: acciones.length > 1 ? `Listo, ${acciones.length} figuras.` : 'Listo, ya está la figura.', acciones } : null;
+  }
+
+  /* ---------- Cambiar la pizarra ---------- */
+  function editar(mensaje) {
+    const t = normalizar(mensaje), crudo = limpiar(mensaje), hacer = (texto, ...acciones) => ({ texto, acciones });
+    const clase = (/grafic|planos?\b/.test(t) && 'graficas') || (/texto|titulo/.test(t) && 'textos') || (/formula|ecuacion/.test(t) && 'formulas') || (/figura|forma/.test(t) && 'figuras') || (/imagen|foto/.test(t) && 'imagenes') || (/trazo|dibujo|rayon/.test(t) && 'trazos');
+    if (/^rehaz|rehacer/.test(t)) return hacer('Lo rehíce.', { tipo: 'rehacer' });
+    if (/^deshaz|deshacer/.test(t)) return hacer('Lo deshice.', { tipo: 'deshacer' });
+    if (/pagina/.test(t)) {
+      const n = crudo.match(/pagina\s+(\d+)/);
+      if (!/borra|elimina|quita|limpia|vacia/.test(t)) return hacer('Listo.', { tipo: 'pagina', a: n ? +n[1] : /siguiente/.test(t) ? 'siguiente' : /anterior/.test(t) ? 'anterior' : 'nueva' });
+    }
+    if (/fondo|tablero|cuadricula|renglon|\bpizarra (?:negra|verde|blanca|oscura|crema)/.test(t)) {
+      const fondo = (/cuadricul|cuadros/.test(t) && 'grid') || (/renglon|lineas/.test(t) && 'lines') || (/puntos/.test(t) && 'dots') || (/liso|vacio|sin nada/.test(t) && 'blank') || (/plano|ejes/.test(t) && 'plane') || undefined;
+      const tablero = (/negr|oscur/.test(t) && 'dark') || (/verde/.test(t) && 'chalk') || (/crema/.test(t) && 'cream') || (/blanc|clar/.test(t) && 'white') || undefined;
+      return fondo || tablero ? hacer('Cambié el fondo.', { tipo: 'fondo', fondo, tablero }) : hacer('¿Qué fondo? Puede ser liso, cuadrícula, renglones, puntos o plano, y la pizarra blanca, crema, verde u oscura.');
+    }
+    if (/mas grande|agranda|aumenta/.test(t)) return hacer('Listo, más grande.', { tipo: 'escalar', factor: 1.4, que: clase || undefined });
+    if (/mas (?:pequen|chic)|achica|reduce/.test(t)) return hacer('Listo, más pequeño.', { tipo: 'escalar', factor: 0.7, que: clase || undefined });
+    if (/borra|elimina|quita|limpia|vacia/.test(t)) {
+      if (/funcion|derivada/.test(t)) return hacer('Quité la última función de la gráfica.', { tipo: 'quitar_funcion' });
+      const que = /\btodo\b|pizarra|pagina|limpia|vacia/.test(t) && !clase ? 'todo' : clase || (/ultim/.test(t) ? 'ultimo' : 'seleccion');
+      return hacer(que === 'todo' ? 'Dejé la página limpia. Con Ctrl+Z vuelve todo.' : 'Listo, lo borré.', { tipo: 'borrar', que });
+    }
+    const color = colorEn(t);
+    return color ? hacer('Cambié el color.', { tipo: 'color', color, que: clase || undefined }) : hacer('¿De qué color? Rojo, azul, verde, naranja, morado, amarillo, negro o blanco.');
   }
 
   /* ---------- Respuestas ---------- */
-  const AYUDA = 'Puedo graficar si me escribes la función («grafica x^2 - 3») o si me la describes: «parábola con raíces en -1 y 1», ' +
-    '«recta con pendiente 2 que pase por (1, 3)», «cúbica con raíces en -2, 0 y 3 y un hueco en x = 1», «exponencial que pase por (0, 3)». ' +
-    'También hago planos, fórmulas, textos y figuras.';
+  const AYUDA = 'Puedo:\n• Resolver con procedimiento: «resuelve x^2 - 5x + 6 = 0», «x + y = 5 y x - y = 1», «x^2 - 4 > 0».\n• Derivar, integrar y sacar límites: «deriva x^2 sen(x)», «integra x^2 de 0 a 3».\n' +
+    '• Analizar una función: «analiza x^3 - 3x», «vértice de x^2 - 4x», «tabla de valores de 2x + 1».\n• Factorizar, simplificar y calcular: «factoriza x^3 - x», «cuánto es 2/3 + 1/4», «área de un círculo de radio 3».\n' +
+    '• Graficar lo que escribas o describas: «parábola con raíces en -1 y 1», «grafica x^2 y su derivada».\n• Escribir fórmulas, textos y figuras, y cambiar la pizarra: «tres círculos rojos», «bórralo», «página nueva».';
+  const EJEMPLOS = ['Resuelve x^2 - 5x + 6 = 0', 'Analiza x^3 - 3x', 'Deriva x^2 sen(x)'];
+  const HEX = [[/roj[oa]/, '#e03131'], [/azul/, '#1971c2'], [/verde/, '#2f9e44'], [/naranja|anaranjad/, '#f08c00'], [/morad[oa]|violeta|purpura/, '#9c36b5'], [/amarill[oa]/, '#fcc419'], [/negr[oa]/, '#1d1d1f'], [/blanc[oa]/, '#ffffff']];
+  const colorEn = (t) => (HEX.find(([re]) => re.test(t)) || [])[1];
 
   function graficar(mensaje, primero) {
     const porDescripcion = () => {
@@ -553,8 +620,12 @@
       const fns = expresiones(mensaje);
       return fns.length ? { texto: fns.length > 1 ? `Grafiqué ${fns.length} funciones.` : 'Aquí está la gráfica.', acciones: [{ tipo: 'grafica', funciones: fns }] } : null;
     };
+    const porPalabras = () => { // «equis al cuadrado menos tres»
+      const f = window.Ejercicios.extraer(mensaje).map((q) => q.e || (q.op === '=' && q.r)).filter((e) => e && window.Algebra.variables(e).has('x')).map((e) => window.Algebra.texto(window.Algebra.simp(e)));
+      return f.length ? { texto: 'Aquí está la gráfica.', acciones: [{ tipo: 'grafica', funciones: f }] } : null;
+    };
     const orden = primero === 'describe' ? [porDescripcion, porExpresion] : [porExpresion, porDescripcion];
-    return orden[0]() || orden[1]() || { texto: 'No entendí qué graficar. ' + AYUDA, acciones: [] };
+    return orden[0]() || orden[1]() || porPalabras() || { texto: 'No entendí qué graficar. Escribe la función («grafica x^2 - 3») o descríbela («parábola con raíces en -1 y 1»).', acciones: [] };
   }
 
   function nombreDe(funciones) { // el nombre que el motor le pone a la primera función (f, g, h…)
@@ -584,20 +655,54 @@
   function charla(mensaje) {
     const t = normalizar(mensaje);
     if (/gracias/.test(t)) return { texto: '¡Con gusto!', acciones: [] };
-    if (/^(hola|buen[oa]s|que mas|quiubo)/.test(t)) return { texto: '¡Hola! ' + AYUDA, acciones: [] };
-    return { texto: AYUDA, acciones: [] };
+    if (/^(hola|buen[oa]s|que mas|quiubo)/.test(t)) return { texto: '¡Hola! ¿Qué hacemos? Escribe un ejercicio o pide una gráfica.', acciones: [], sugerencias: EJEMPLOS };
+    if (/^(ok|vale|listo|dale|perfecto|genial|excelente|muy bien|bien|jaja)/.test(t)) return { texto: '¡Listo! ¿Qué más hacemos?', acciones: [] };
+    if (/ayuda|que (?:mas )?(?:puedes|sabes|haces)|como funcionas|no entiendo/.test(t)) return { texto: AYUDA, acciones: [], sugerencias: EJEMPLOS };
+    if (/quien eres|que eres|inteligencia|robot/.test(t)) return { texto: 'Soy el asistente de Mi Pizarra: una red neuronal pequeña que funciona en tu dispositivo, sin internet. Sé de matemáticas y de dibujar en la pizarra.', acciones: [], sugerencias: EJEMPLOS };
+    return { texto: 'Eso no lo sé hacer. Lo mío son las matemáticas y la pizarra; escribe «ayuda» y te muestro todo.', acciones: [], sugerencias: EJEMPLOS };
   }
 
   function atender(intencion, mensaje, ctx) {
     switch (intencion) {
-      case 'grafica': case 'describe': return graficar(mensaje, intencion);
+      case 'grafica': case 'describe': {
+        const u = window.Ejercicios.ultima();
+        if (u && /^\s*(?:y\s+)?(?:ahora\s+)?(?:graf[ií]c|dib[uú]j|mu[eé]str|traz)\w*l[ao]\b/i.test(mensaje) && !expresiones(mensaje.replace(/^\s*\S+/, '')).length) return conSugerencias({ texto: 'Aquí está la gráfica.', acciones: [{ tipo: 'grafica', funciones: [u] }] });
+        return conSugerencias(graficar(mensaje, intencion));
+      }
+      case 'editar': return editar(mensaje);
       case 'agregar': return agregar(mensaje, ctx);
       case 'plano': return { texto: 'Listo, aquí tienes un plano cartesiano. Doble clic encima para agregarle funciones.', acciones: [{ tipo: 'grafica', funciones: [] }] };
       case 'formula': return formula(mensaje);
       case 'texto': return texto(mensaje);
       case 'figura': return figura(mensaje) || graficar(mensaje, 'describe');
-      default: return charla(mensaje);
+      case 'charla': return charla(mensaje);
+      default: return window.Ejercicios.atender(intencion, mensaje, ctx) || charla(mensaje);
     }
+  }
+  function conSugerencias(r) {
+    const f = r.acciones.length && r.acciones[0].funciones; if (!f || !f.length) return r;
+    window.Ejercicios.recordar(f[0]); return { ...r, sugerencias: ['Marca sus raíces y vértice', 'Agrégale la derivada', 'Tabla de valores'] };
+  }
+
+  // «grafica x^2, agrégale la derivada y escribe "Clase 1"» → tres pedidos
+  const VERBO = 'agr[eé]g|a[ñn][aá]d|ponle|s[uú]male|escrib|anota|deriv[ae]|integr[ae]|factoriz|simplific|desarroll|grafi[ck]|graf[ií]c|dib[uú]j|traz[ae]|marc[aá]|m[aá]rca|borr[ae]|b[oó]rra|elimin|quit[ae]|haz|hazme|analiz|resu[eé]lv|calcul|c[aá]lcul|encuentr|hall[ae]|mu[eé]str|pint[ae]|p[ií]nta|c[aá]mbi|crea';
+  function separar(mensaje) {
+    if (/["“«]/.test(mensaje) && /^\s*(?:escribe|anota)/i.test(mensaje)) return [mensaje];
+    const comillas = [], s = mensaje.replace(/["“«][^"”»]*["”»]/g, (q) => '§' + (comillas.push(q) - 1) + '§');
+    const re = new RegExp(String.raw`\s*[,;.]?\s+(?:y\s+)?(?:(?:luego|despu[eé]s|adem[aá]s|tambi[eé]n)\s+)(?=(?:${VERBO}))|\s*[,;.]\s+(?=(?:${VERBO}))|\s+y\s+(?=(?:${VERBO}))|\s*,?\s+(?:y\s+)?(?=(?:con\s+)?sus?\s+(?:primera\s+|segunda\s+)?(?:derivada|ra[ií]ces|v[eé]rtice|ceros|as[ií]ntotas|m[aá]ximos|m[ií]nimos|tabla|recta\s+tangente|integral))`, 'gi');
+    const l = s.split(re).filter((x) => x && x.trim()).map((x) => x.replace(/§(\d+)§/g, (_, i) => comillas[i]).trim());
+    for (let i = 0; i < l.length - 1; i++) if (/^(?:y\s+)?(?:m[aá]rca\w*|hall\w+|encuentr\w+|dime|dame|mu[eé]str\w+|calcul\w*|cu[aá]l(?:es)?\s+(?:es|son)|quiero(?:\s+ver)?|con|de)$/i.test(l[i])) l.splice(i, 2, l[i] + ' ' + l[i + 1]);
+    return l;
+  }
+  // El contexto como quedaría después de esas acciones, para el siguiente pedido.
+  function avanzar(ctx, acciones) {
+    let gs = (ctx.graficas || []).map((g) => ({ ...g }));
+    for (const a of acciones) {
+      if (a.tipo === 'grafica') { gs.forEach((g) => { g.seleccionada = false; }); gs.push({ funciones: a.funciones.slice(), seleccionada: true }); }
+      if (a.tipo === 'agregar_funcion') { const g = gs.find((q) => q.seleccionada) || gs[gs.length - 1]; if (g) g.funciones = [...g.funciones, a.funcion]; else gs.push({ funciones: [a.funcion], seleccionada: true }); }
+      if (a.tipo === 'borrar' && (a.que === 'todo' || a.que === 'graficas') || a.tipo === 'pagina') gs = [];
+    }
+    return { ...ctx, graficas: gs };
   }
 
   window.RedNeuronal = {
@@ -619,10 +724,23 @@
     },
 
     async responder(mensaje, contexto) {
-      const c = this.clasificar(mensaje), ctx = contexto || {};
-      let intencion = c.confianza < 0.5 ? adivinar(mensaje) : c.intencion;
-      if ((intencion === 'grafica' || intencion === 'describe') && (ctx.graficas || []).length && /^\s*(agr[eé]g|a[ñn]ad|p[oó]nle|s[uú]male|m[eé]tele)/i.test(mensaje)) intencion = 'agregar';
-      return atender(intencion, mensaje, ctx);
+      let ctx = contexto || {}; const partes = separar(mensaje), out = { texto: '', acciones: [], sugerencias: [] }, textos = [];
+      partes.forEach((p, i) => {
+        if (i && /^(?:con\s+)?su\s+(?:primera\s+|segunda\s+)?derivada\s*[.!]*$/i.test(p) && out.acciones.some((a) => a.tipo === 'grafica')) p = 'agrégale la ' + p.replace(/^.*?su\s+/i, '');
+        const r = atender(this.intencion(p, ctx), p, ctx); textos.push(r.texto); out.acciones.push(...r.acciones); out.sugerencias = r.sugerencias || []; ctx = avanzar(ctx, r.acciones);
+      });
+      return { ...out, texto: textos.join('\n\n') };
+    },
+
+    intencion(mensaje, ctx = {}) {
+      const t = normalizar(mensaje), agrega = /^\s*(?:y\s+)?(?:tambi[eé]n\s+)?(agr[eé]g|a[ñn][aá]d|p[oó]nle|s[uú]male|m[eé]tele)/i.test(mensaje);
+      if ((/^(?:escribe|anota)\b/.test(t) && entreComillas(mensaje)) || /^(?:pon|escribe|agrega)\w* (?:de |el |un )*(?:titulo|texto)\b/.test(t)) return 'texto';
+      if (/^x\s*=\s*-?[0-9.,/]+$/.test(t)) return 'grafica'; // recta vertical
+      const c = this.clasificar(mensaje), clara = agrega ? null : ejercicio(t) || soloMate(mensaje);
+      if (clara && !(clara === 'analizar' && c.intencion === 'describe' && c.confianza > 0.8 && /\ben\b.*0|\bpor \(/.test(t))) return clara;
+      const i = c.confianza < 0.5 ? adivinar(mensaje) : c.intencion;
+      if (i === 'grafica' && !/x|y\s*=|=|\b(?:graf|dibuj|traz)|f\(/.test(t)) return 'charla';
+      return agrega && ['grafica', 'describe', 'derivar'].includes(i) && ((ctx.graficas || []).length || i === 'derivar') ? 'agregar' : i;
     },
 
     // Para probar desde la consola: RedNeuronal.clasificar('parábola con vértice en (1, 2)')

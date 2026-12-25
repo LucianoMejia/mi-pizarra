@@ -151,9 +151,17 @@ Otros atajos: Ctrl+Z / Ctrl+Y, Supr, Ctrl+C / V / D, Ctrl+A, AvPág / RePág, Ct
 - Las imágenes quedan **debajo de la tinta**: puedes escribir y borrar encima sin dañarlas.
 - Con Seleccionar (V): arrastra para mover, usa cualquiera de las cuatro esquinas para cambiar el tamaño y Supr para eliminarla.
 
+## Cuentas, compartir y trabajar en vivo
+
+Se puede usar sin cuenta, como siempre. Con cuenta (Google, o usuario y contraseña; Facebook, Microsoft y GitHub cuando se configuren) las pizarras se guardan solas y se abren desde cualquier dispositivo. En **Compartir** se elige si los demás solo ven o también escriben; quien recibe el enlace no necesita cuenta. Todos ven los trazos y cursores de los demás al momento, lo hecho sin conexión se envía al volver y Deshacer solo quita lo propio.
+
+El servidor está en `servidor/` (Go) y corre como la app `pizarra` de [Mis servicios](https://github.com/LucianoMejia/mis-servicios). Cada push a `main` que lo cambie publica una Release y Mis servicios la baja sola. Las claves de los proveedores van en el panel, en `apps/pizarra/.env` (ver `servidor/.env.example`), nunca aquí. Pruebas: `cd servidor && go test ./...` y `node tests/asistente.test.js`.
+
 ## Asistente
 
-El botón **Asistente** abre un chat para pedir gráficas, fórmulas, textos y figuras escribiendo. Una red neuronal pequeña (sin librerías, funciona sin internet) decide qué pides, y luego se arma la función exacta. Entiende funciones escritas («grafica x^2 - 3 y 2x») y descritas con palabras: «parábola con raíces en -1 y 1 y un hueco en 3», «recta con pendiente 2 que pase por (1, 3)», «seno con amplitud 2 y periodo π». También «agrégale la derivada». Todo lo que hace se deshace con un solo Ctrl+Z.
+El botón **Asistente** abre un chat para pedir gráficas, fórmulas, textos y figuras escribiendo. Una red neuronal pequeña (sin librerías, funciona sin internet) decide qué pides, y luego se arma la función exacta. Entiende funciones escritas («grafica x^2 - 3 y 2x») y descritas con palabras: «parábola con raíces en -1 y 1 y un hueco en 3», «recta con pendiente 2 que pase por (1, 3)», «seno con amplitud 2 y periodo π». También «agrégale la derivada».
+
+Resuelve ejercicios con procedimiento: «resuelve x^2 - 5x + 6 = 0», «x + y = 5 y x - y = 1», «deriva x^2 sen(x)», «integra x^2 de 0 a 3», «límite de sen(x)/x cuando x tiende a 0», «factoriza x^3 - x», «analiza x^3 - 3x», «tabla de valores de 2x + 1», «área de un círculo de radio 3». Acepta varios pedidos en un mensaje y cambios en la pizarra («bórralo», «ponlo rojo», «página nueva»). Todo lo que hace se deshace con un solo Ctrl+Z.
 
 Cómo está hecho y cómo volver a entrenarla: [RED-NEURONAL.md](RED-NEURONAL.md).
 
@@ -173,6 +181,8 @@ Hecho por **José Luciano Mejía Arias** · [Instagram](https://instagram.com/lu
 - `styles.css` — tokens de color, sombras y movimiento (los mismos de mi-qr)
 - `script.js` — lienzo, herramientas, reconocimiento de figuras, exportación y API `window.MiPizarra` para el asistente
 - `asistente.js` — botón y chat del asistente · `red-neuronal.js` — la red y el intérprete de descripciones ([guía](RED-NEURONAL.md))
+- `matematicas.js` — álgebra y cálculo exactos · `ejercicios.js` — saca el ejercicio del mensaje y arma el procedimiento
+- `nube.js`, `nube.css` — cuentas, compartir y trabajo en vivo · `servidor/` — su servidor · `tests/` — pruebas del Asistente
 - `modelo/intenciones.json` — pesos de la red · `entrenamiento/` — `entrenar.py` y `frases.txt` para volver a entrenarla
 - `manifest.webmanifest`, `sw.js` — app instalable y modo sin conexión
 - `logo.svg`, `icon-*.png`, `favicon.ico` — íconos · `og-image.jpg` — vista previa al compartir el link
