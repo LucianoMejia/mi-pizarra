@@ -159,6 +159,8 @@ Se puede usar sin cuenta, como siempre. Con cuenta (Google, o usuario y contrase
 
 El servidor está en `servidor/` (Go) y corre como la app `pizarra` de [Mis servicios](https://github.com/LucianoMejia/mis-servicios). Cada push a `main` que lo cambie publica una Release y Mis servicios la baja sola. Las claves de los proveedores van en el panel, en `apps/pizarra/.env` (ver `servidor/.env.example`), nunca aquí. Pruebas: `cd servidor && go test ./...` y `node tests/asistente.test.js`.
 
+**Comentarios** (tecla N, o Menú → *Comentar un punto…*): una marca sobre la pizarra con su hilo de respuestas, para corregir o preguntar sin rayar encima. Se marcan como resueltos, se guardan con la pizarra y con el archivo `.pizarra`, y no salen al exportar a PNG o PDF. Quien solo puede ver los lee, pero no escribe.
+
 ## Plantillas y temporizador
 
 - En el inicio, **Plantillas** crea una pizarra con un formato listo; dentro de una pizarra, Menú → *Página con plantilla…* la agrega como página. Lo impreso está bloqueado: se escribe encima sin dañarlo. Con cuenta, cualquier pizarra puede ser una plantilla propia (tres puntos → *Usar como plantilla*). Para agregar otra a la app, súmala a la lista de `plantillas.js`.

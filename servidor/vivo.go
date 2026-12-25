@@ -262,7 +262,7 @@ func (s *Sala) estado(c *Con) []byte {
 			gente = append(gente, persona(o))
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"t": "estado", "k": c.K, "rol": c.Rol, "gente": gente, "clase": s.verClase()})
+	b, _ := json.Marshal(map[string]any{"t": "estado", "k": c.K, "rol": c.Rol, "gente": gente, "clase": s.verClase(), "notas": true})
 	return conPaginas(b, s.enTexto())
 }
 
@@ -321,7 +321,7 @@ var (
 	idRe    = regexp.MustCompile(`^[A-Za-z0-9_-]{1,40}$`)
 	fondoRe = regexp.MustCompile(`^[a-z]{1,20}$`)
 	srcRe   = regexp.MustCompile(`^a:[0-9a-f]{64}$`)
-	tipos   = map[string]bool{"stroke": true, "line": true, "arrow": true, "rect": true, "ellipse": true, "triangle": true, "poly": true, "plane": true, "text": true, "math": true, "image": true}
+	tipos   = map[string]bool{"stroke": true, "line": true, "arrow": true, "rect": true, "ellipse": true, "triangle": true, "poly": true, "plane": true, "text": true, "math": true, "image": true, "nota": true}
 )
 
 func elemValido(d json.RawMessage) bool {

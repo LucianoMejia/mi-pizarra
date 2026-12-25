@@ -67,13 +67,13 @@ addEventListener('keydown', (e) => {
 /* ---------- Pizarra de este dispositivo ---------- */
 function local() {
   if (!A.abierta) return M.doc.pages; if (A.abierta.limpiarLocal) return []; // es la misma, ya camino a la cuenta
-  try { return JSON.parse(localStorage.getItem('mi-pizarra-autosave')).pages.map((p) => ({ ...M.mkPage(), bg: p.bg, board: M.BOARDS[p.board] ? p.board : 'white', items: Array.isArray(p.items) ? p.items : [] })); } catch (_) { return []; }
+  try { return JSON.parse(localStorage.getItem('mi-pizarra-autosave')).pages.map((p) => ({ ...M.mkPage(), bg: p.bg, board: M.BOARDS[p.board] ? p.board : 'white', items: Array.isArray(p.items) ? p.items : [], notas: M.leerNotas(p.notas) })); } catch (_) { return []; }
 }
 
 // Páginas de una pizarra guardada, sin entrar en ella, con sus imágenes incluidas.
 async function traer(p, clave, cuantas = Infinity, version = 0) {
   const { paginas } = await A.pedir('GET', `/api/pizarras/${p.id}/${version ? 'versiones/' + version : 'doc'}`, null, { clave }), bajadas = new Map();
-  const l = paginas.slice(0, cuantas).map((q) => ({ ...M.mkPage(), bg: M.BGS.some((b) => b[0] === q.bg) ? q.bg : 'grid', board: M.BOARDS[q.board] ? q.board : 'white', items: q.items.map((e) => A.limpio(e.d)).filter(Boolean) }));
+  const l = paginas.slice(0, cuantas).map((q) => ({ ...M.mkPage(), bg: M.BGS.some((b) => b[0] === q.bg) ? q.bg : 'grid', board: M.BOARDS[q.board] ? q.board : 'white', ...A.repartir(q.items.map((e) => { const d = A.limpio(e.d); return d && d.t === 'nota' ? { ...d, id: e.id } : d; })) }));
   for (const q of l) for (const it of q.items) if (it.t === 'image') {
     if (!bajadas.has(it.src)) {
       const b = await A.pedir('GET', `/api/pizarras/${p.id}/archivos/${it.src.slice(2)}`, null, { clave, blob: true });

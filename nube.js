@@ -119,7 +119,7 @@ const COLORES = ['#e03131', '#2f9e44', '#9c36b5', '#f08c00', '#0c8599', '#c2255c
 const colorDe = (k) => COLORES[(k - 1) % COLORES.length];
 
 /* Lo que llega de otras personas se revisa antes de usarlo. */
-const TIPOS = { stroke: 0, poly: 0, line: 1, arrow: 1, rect: 1, ellipse: 1, triangle: 1, plane: 1, image: 1, text: 2, math: 2 };
+const TIPOS = { stroke: 0, poly: 0, line: 1, arrow: 1, rect: 1, ellipse: 1, triangle: 1, plane: 1, image: 1, text: 2, math: 2, nota: 3 };
 const COLOR = /^(#[0-9a-f]{3,8}|rgba?\([\d.,\s%]+\)|[a-z]{3,20})$/i;
 const NUMS = ['x', 'y', 'x1', 'y1', 'x2', 'y2', 'w', 'size', 'o', 'u', 'kx', 'ky', 'ox', 'oy', 'a'];
 const num = (n) => typeof n === 'number' && isFinite(n);
@@ -131,6 +131,10 @@ function limpio(d) {
   const cual = TIPOS[it.t];
   if (cual === 0) { if (!Array.isArray(it.pts) || !it.pts.length || !it.pts.every((p) => Array.isArray(p) && num(p[0]) && num(p[1]))) return null; }
   else if (cual === 1) { if (!['x1', 'y1', 'x2', 'y2'].every((k) => num(it[k]))) return null; }
+  else if (cual === 3) { // comentario (notas.js)
+    if (!num(it.x) || !num(it.y)) return null;
+    const n = { t: 'nota', x: it.x, y: it.y, s: String(it.s ?? '').slice(0, 2000), n: String(it.n ?? '').slice(0, 40), h: num(it.h) ? it.h : 0 }; if (typeof it.de === 'string') n.de = it.de; if (it.ok === true) n.ok = true; return n;
+  }
   else if (!num(it.x) || !num(it.y) || !num(it.size)) return null;
   if (it.t === 'stroke' && !num(it.w)) return null;
   if (it.t === 'text') it.s = String(it.s ?? '');
@@ -142,6 +146,11 @@ function limpio(d) {
   }
   return it;
 }
+
+// Los comentarios viajan como un elemento más, pero en la página van aparte de lo dibujado.
+const notasDe = (p) => (p.notas ||= []);
+const todoDe = (p) => (notasDe(p).length ? [...p.items, ...p.notas] : p.items);
+const repartir = (l) => ({ items: l.filter((i) => i && i.t !== 'nota'), notas: l.filter((i) => i && i.t === 'nota') });
 
 /* Imágenes: viajan aparte, una sola vez, con su huella como nombre. */
 async function aBlob(dataURL) { return (await fetch(dataURL)).blob(); }
@@ -231,9 +240,9 @@ function comparar() {
     if (!s) sombra.set(p.id, (s = { f: '', m: new Map() }));
     const f = firmaPag(p);
     if (s.f !== f) { s.f = f; ops.push({ o: 'p', p: p.id, z: p.z, bg: p.bg, board: p.board }); }
-    ordenar(p.items);
+    ordenar(p.items); ordenar(notasDe(p));
     const vistos = new Set();
-    for (const it of p.items) {
+    for (const it of todoDe(p)) {
       vistos.add(it.id);
       const j = sello(it); if (!j) continue;
       if (s.m.get(it.id) !== j) { s.m.set(it.id, j); ops.push({ o: 'i', p: p.id, i: it.id, z: it.z, d: cable(it) }); }
@@ -310,16 +319,16 @@ function aplicar(o, ajeno = true) {
     else { M.cur = doc.pages.indexOf(aqui); M.updatePageUI(); }
     return;
   }
-  const s = sombra.get(p.id), l = p.items; let i = l.length - 1; while (i >= 0 && l[i].id !== o.i) i--;
+  const s = sombra.get(p.id), nuevo = o.o === 'i' ? limpio(o.d) : null, nota = nuevo ? nuevo.t === 'nota' : notasDe(p).some((n) => n.id === o.i), l = nota ? notasDe(p) : p.items; let i = l.length - 1; while (i >= 0 && l[i].id !== o.i) i--;
   const viejo = l[i];
-  const nuevo = o.o === 'i' ? limpio(o.d) : null;
-  if (viejo) p.items.splice(i, 1);
+  if (viejo) l.splice(i, 1);
   if (nuevo) {
     nuevo.id = o.i; nuevo.z = o.z;
-    let k = p.items.length; while (k && antes(nuevo, p.items[k - 1])) k--;
-    p.items.splice(k, 0, nuevo);
+    let k = l.length; while (k && antes(nuevo, l[k - 1])) k--;
+    l.splice(k, 0, nuevo);
     s.m.set(o.i, sello(nuevo));
   } else s.m.delete(o.i);
+  if (nota) { NUBE.alCambiarNotas(); return; }
   if (viejo && M.S.sel.includes(viejo)) M.S.sel = nuevo ? M.S.sel.map((x) => (x === viejo ? nuevo : x)) : M.S.sel.filter((x) => x !== viejo);
   if (ajeno) anotarAjeno(p, o.i, nuevo);
 }
@@ -333,13 +342,13 @@ function construir(paginas) { // documento desde lo que manda el servidor (o la 
       const it = limpio(e.d);
       // Lo que no se entienda no se muestra, pero tampoco se borra del servidor.
       if (!it) { continue; }
-      it.id = e.id; it.z = e.z; p.items.push(it); s.m.set(e.id, sello(it));
+      it.id = e.id; it.z = e.z; (it.t === 'nota' ? p.notas : p.items).push(it); s.m.set(e.id, sello(it));
     }
     return p;
   });
 }
 function ponerEstado(m) {
-  const primera = !N.listo; miK = m.k; N.rol = m.rol;
+  const primera = !N.listo; miK = m.k; N.rol = m.rol; N.sinNotas = !m.notas;
   if (!primera && sucio) comparar();
   gente.clear(); for (const q of m.gente) gente.set(q.k, q);
   if (m.clase) ponerClase(m.clase);
@@ -625,7 +634,7 @@ NUBE.guardar = () => {
   const vistas = {}; for (const p of M.doc.pages) if (p.view) vistas[p.id] = p.view;
   const t = performance.now(), datos = { id: N.id, clave: N.clave, nombre: N.nombre, rol: N.rol, pagina: M.P().id, sig };
   const deItem = (it) => { const d = it.t === 'image' ? (cable(it) && JSON.stringify(cable(it))) : M.ficha(it).datos; return d && `{"id":${JSON.stringify(it.id)},"z":${it.z},"d":${d}}`; };
-  const paginas = M.doc.pages.map((p) => JSON.stringify({ id: p.id, z: p.z, bg: p.bg, board: p.board }).slice(0, -1) + ',"items":[' + p.items.map(deItem).filter(Boolean).join() + ']}');
+  const paginas = M.doc.pages.map((p) => JSON.stringify({ id: p.id, z: p.z, bg: p.bg, board: p.board }).slice(0, -1) + ',"items":[' + todoDe(p).map(deItem).filter(Boolean).join() + ']}');
   const texto = JSON.stringify({ ...datos, cola, vistas }).slice(0, -1) + ',"paginas":[' + paginas.join() + ']}';
   let cupo = texto.length < 5.2e6; if (cupo) try { localStorage.setItem(K_NUBE, texto); } catch (_) { cupo = false; }
   costoCopia = performance.now() - t;
@@ -644,7 +653,7 @@ async function crear(nombre) {
   if (estaba) for (const p of paginas) if (p.items.some((i) => String(i.src || '').startsWith('a:'))) { toast('Espera a que carguen las imágenes'); return; }
   const f = await pedir('POST', '/api/pizarras', { nombre });
   if (estaba) { // copia de una pizarra compartida
-    const copia = JSON.parse(JSON.stringify(paginas.map((p) => ({ bg: p.bg, board: p.board, view: p.view, items: p.items }))));
+    const copia = JSON.parse(JSON.stringify(paginas.map((p) => ({ bg: p.bg, board: p.board, view: p.view, items: p.items, notas: notasDe(p) }))));
     if (soltar(false) === false) return;
     M.doc = { pages: copia.map((p) => ({ ...M.mkPage(), ...p })) }; M.cur = 0; M.afterPageChange();
   }
@@ -737,6 +746,7 @@ function pintarBarra() {
   if (N) b.append(el('i', { clase: 'nv-punto' }));
   const manos = NUBE.dirijo() ? otros.filter((q) => q.mano).length : 0;
   if (otros.length) b.append(el('b', { clase: 'nv-n' + (manos ? ' mano' : '') }, manos ? '✋' : String(otros.length + 1)));
+  if (NUBE.botonNotas) barra.prepend(NUBE.botonNotas());
   barra.append(b); pintarEstado(); NUBE.alCambiar();
 }
 
@@ -910,7 +920,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && panel.classList.c
 
 NUBE.conCuenta = () => !!token; NUBE.nueva = nuevaEnCuenta;
 NUBE.api = {
-  pedir, el, boton, campo, ocupando, fallo, hace, inicial, limpio, leer, poner, cargarTodo, ponerLista, abrir, soltar, crear, editarFicha, copiar, mandarMini, cerrarPanel, ponerHash,
+  pedir, el, boton, campo, ocupando, fallo, hace, inicial, limpio, repartir, leer, poner, cargarTodo, ponerLista, abrir, soltar, crear, editarFicha, copiar, mandarMini, cerrarPanel, ponerHash,
   get yo() { return yo; }, get abierta() { return N; }, get lista() { return lista; }, get error() { return error; }, get enlace() { return enlace; }
 };
 

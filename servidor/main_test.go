@@ -225,6 +225,14 @@ func TestVivoCompartirYPersistir(t *testing.T) {
 		t.Fatal(e)
 	}
 
+	// Los comentarios viajan como un elemento más.
+	inv.enviar(J{"t": "ops", "n": 4, "ops": []J{{"o": "i", "p": "p1", "i": "nota1", "z": 1, "d": J{"t": "nota", "x": 5, "y": 5, "s": "¿Por qué?", "n": "Ana"}}}})
+	if o := a.esperar("ops")["ops"].([]any)[0].(J); o["d"].(J)["s"] != "¿Por qué?" {
+		t.Fatal(o)
+	}
+	inv.enviar(J{"t": "ops", "n": 5, "ops": []J{{"o": "x", "p": "p1", "i": "nota1"}}})
+	inv.esperar("ok")
+
 	// Ana entra con el enlace y le queda en «Compartidas conmigo».
 	s.conectar(id, ana, clave).esperar("estado")
 	if _, j := s.pedir("GET", "/api/pizarras", ana, nil); len(j["compartidas"].([]any)) != 1 || j["compartidas"].([]any)[0].(J)["autor"] != "JOSE" {
