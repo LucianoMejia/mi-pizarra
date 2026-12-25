@@ -2225,6 +2225,7 @@ function openMathEditor(o) {
   $('#mathPop').classList.add('show');
   previewMath();
   setTimeout(() => { const t = $('#mxInput'); t.focus(); t.setSelectionRange(t.value.length, t.value.length); }, 40);
+  if (mx.alAbrir) mx.alAbrir(o);
   void v;
 }
 function closeMathEditor() { $('#mathPop').classList.remove('show'); mx.st = null; if (document.activeElement && $('#mathPop').contains(document.activeElement)) document.activeElement.blur(); }
@@ -3568,11 +3569,18 @@ function updateSelBar() {
   const locked = S.sel.every((i) => i.locked), anyLocked = S.sel.some((i) => i.locked);
   const lb = $('#sbLock'); lb.innerHTML = ico(locked ? 'unlock' : 'lock'); lb.title = locked ? 'Desbloquear' : 'Bloquear (no se mueve ni se borra)'; lb.classList.toggle('on', locked);
   for (const id of ['#sbDup', '#sbFront', '#sbBack', '#sbDel']) $(id).disabled = anyLocked;
+  if (mx.verBoton) mx.verBoton();
   bar.hidden = false;
   const [ax, ay] = toScreen(b[0], b[1]), [bx, by] = toScreen(b[2], b[3]);
   const w = bar.offsetWidth || 220, h = bar.offsetHeight || 48;
   let top = ay - h - 16; if (top < 74) top = by + 16; if (top + h > H - 8) top = Math.max(74, ay + 8);
   bar.style.left = clamp((ax + bx) / 2 - w / 2, 8, W - w - 8) + 'px'; bar.style.top = top + 'px';
+}
+// Cambia unos trazos por la fórmula que dicen, del mismo alto y en el mismo sitio (ver escribir.js).
+function trazosAFormula(sel, tex) {
+  const b = unionBox(sel), { wEm, hEm } = texToSvg(tex), size = r2(Math.max(8 / view().s, Math.min((b[3] - b[1]) / hEm, (b[2] - b[0]) * 1.15 / wEm))), p = P(), set = new Set(sel), k = p.items.indexOf(sel[0]);
+  snap(); const it = { t: 'math', tex, x: r2((b[0] + b[2] - wEm * size) / 2), y: r2((b[1] + b[3] - hEm * size) / 2), size, c: sel[0].c };
+  p.items.splice(Math.max(0, k), 0, it); p.items = p.items.filter((i) => !set.has(i)); S.sel = [it]; changed();
 }
 function deleteSel() {
   if (S.sel.some((i) => i.locked)) { toast('Está bloqueado: desbloquéalo para borrarlo'); return; }
@@ -3703,6 +3711,10 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.13.0', items: [
+    ['✍️', 'Fórmulas a mano: en Fórmula (Q) elige «A mano», escribe con el lápiz y se convierte sola, con fracciones, raíces y exponentes. Si leyó mal un símbolo, tócalo y cámbialo.'],
+    ['√', 'También con lo ya escrito: selecciona tus trazos y toca «Convertir en fórmula».']
+  ] },
   { v: '1.12.0', items: [
     ['💬', 'Comentarios: deja una nota en cualquier punto (tecla N) para corregir o preguntar sin rayar la pizarra. Se responden, se marcan como resueltos y se ven en vivo.']
   ] },
@@ -4102,7 +4114,7 @@ const interno = {
   get doc() { return doc; }, set doc(d) { doc = d; }, get cur() { return cur; }, set cur(n) { cur = n; },
   get act() { return act; }, get live() { return live; }, get hover() { return hover; }, get edState() { return edState; }, get sinRespaldo() { return sinRespaldo; },
   toWorld, toScreen, afterPageChange, updatePageUI, updateZoomUI, updateHistoryUI, updateBgPop, goPage, cambioNotas() { dirty = true; setTitle(); NUBE.cambio(); clearTimeout(saveTimer); saveTimer = setTimeout(idleSave, 700); req(); }, leerNotas, syncColorToBoard, commitEditor, closeGraphPanel, closePops, closeHelp, setTool, autosave, drawOverlay, req,
-  nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, newDoc, ponerPaginas, miniatura, ficha, exportarOtra, openFile, shareApp, installApp, isStandalone, openHistory, openAbout, showHelp, abrirPDF: () => pdfInput.click(), repintar: req, loadText
+  nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, newDoc, ponerPaginas, miniatura, ficha, exportarOtra, openFile, shareApp, installApp, isStandalone, openHistory, openAbout, showHelp, abrirPDF: () => pdfInput.click(), repintar: req, loadText, cargarFormulas: loadMathJax, trazosAFormula
 };
 window.MiPizarra = {
   interno,

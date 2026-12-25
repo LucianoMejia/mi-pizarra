@@ -19,12 +19,12 @@
 <meta name="apple-mobile-web-app-title" content="Mi Pizarra">
 <link rel="manifest" href="manifest.webmanifest">
 <title>Mi Pizarra</title>
-<link rel="icon" href="logo.svg?v=1.12.0" type="image/svg+xml">
-<link rel="alternate icon" href="favicon.ico?v=1.12.0">
-<link rel="apple-touch-icon" href="icon-180.png?v=1.12.0">
-<link rel="stylesheet" href="styles.css?v=1.12.0">
-<link rel="stylesheet" href="nube.css?v=1.12.0">
-<link rel="stylesheet" href="inicio.css?v=1.12.0">
+<link rel="icon" href="logo.svg?v=1.13.0" type="image/svg+xml">
+<link rel="alternate icon" href="favicon.ico?v=1.13.0">
+<link rel="apple-touch-icon" href="icon-180.png?v=1.13.0">
+<link rel="stylesheet" href="styles.css?v=1.13.0">
+<link rel="stylesheet" href="nube.css?v=1.13.0">
+<link rel="stylesheet" href="inicio.css?v=1.13.0">
 </head>
 <body>
 <canvas id="bg"></canvas>
@@ -57,6 +57,7 @@
   <button class="ib" id="sbLock"></button>
   <div class="sep"></div>
   <button class="ib" id="sbDup" title="Duplicar (Ctrl+D)"></button>
+  <button class="ib" id="sbMath" title="Convertir en fórmula" aria-label="Convertir en fórmula" hidden></button>
   <button class="ib" id="sbFront" title="Traer al frente"></button>
   <button class="ib" id="sbBack" title="Enviar atrás"></button>
   <button class="ib" id="sbDel" title="Eliminar (Supr)"></button>
@@ -240,9 +241,9 @@
 
 <div id="modalBg">
   <div class="modal about">
-    <img src="logo.svg?v=1.12.0" alt="" width="72" height="72">
+    <img src="logo.svg?v=1.13.0" alt="" width="72" height="72">
     <h3>Mi Pizarra</h3>
-    <p class="ver">Versión 1.12.0<br>Tu pizarra digital para clases, tutorías e ideas</p>
+    <p class="ver">Versión 1.13.0<br>Tu pizarra digital para clases, tutorías e ideas</p>
     <p>Hecho por <strong>José Luciano Mejía Arias</strong></p>
     <div class="socials">
       <a class="ig" href="https://instagram.com/lucianomejia17" target="_blank" rel="noopener"><span class="badge" aria-hidden="true"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="3.5" y="3.5" width="17" height="17" rx="5"/><circle cx="12" cy="12" r="3.8"/><circle cx="17.2" cy="6.8" r="1.1" fill="currentColor" stroke="none"/></svg></span>Instagram</a>
@@ -270,15 +271,17 @@
 
 <div id="toast"></div>
 <input type="file" id="fileInput" accept=".pizarra,.json">
-<script src="script.js?v=1.12.0"></script>
-<script src="nube.js?v=1.12.0"></script>
-<script src="clase.js?v=1.12.0"></script>
-<script src="plantillas.js?v=1.12.0"></script>
-<script src="notas.js?v=1.12.0"></script>
-<script src="inicio.js?v=1.12.0"></script>
-<script src="matematicas.js?v=1.12.0"></script>
-<script src="ejercicios.js?v=1.12.0"></script>
-<script src="red-neuronal.js?v=1.12.0"></script>
-<script src="asistente.js?v=1.12.0"></script>
+<script src="script.js?v=1.13.0"></script>
+<script src="nube.js?v=1.13.0"></script>
+<script src="clase.js?v=1.13.0"></script>
+<script src="plantillas.js?v=1.13.0"></script>
+<script src="notas.js?v=1.13.0"></script>
+<script src="amano.js?v=1.13.0"></script>
+<script src="escribir.js?v=1.13.0"></script>
+<script src="inicio.js?v=1.13.0"></script>
+<script src="matematicas.js?v=1.13.0"></script>
+<script src="ejercicios.js?v=1.13.0"></script>
+<script src="red-neuronal.js?v=1.13.0"></script>
+<script src="asistente.js?v=1.13.0"></script>
 </body>
 </html>

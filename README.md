@@ -161,6 +161,15 @@ El servidor está en `servidor/` (Go) y corre como la app `pizarra` de [Mis serv
 
 **Comentarios** (tecla N, o Menú → *Comentar un punto…*): una marca sobre la pizarra con su hilo de respuestas, para corregir o preguntar sin rayar encima. Se marcan como resueltos, se guardan con la pizarra y con el archivo `.pizarra`, y no salen al exportar a PNG o PDF. Quien solo puede ver los lee, pero no escribe.
 
+## Fórmulas a mano
+
+En **Fórmula** (Q) → *A mano* se escribe con el lápiz y sale en LaTeX; también se pueden seleccionar trazos ya hechos en la pizarra y tocar *Convertir en fórmula*. Todo se lee en el navegador, sin enviar nada y sin internet.
+
+- `amano.js` separa los trazos en símbolos (una red pequeña, `modelo/amano.json`) y arma la estructura: fracciones, exponentes, subíndices, raíces, sumatorias e integrales. `escribir.js` es la pantalla. Pruebas: `node tests/amano.test.js`.
+- Lee números, letras minúsculas, `+ − = ± ( ) < > ≤ ≥ / ÷ →`, `√ Σ ∫ π θ α ∞` y `sin cos tan log ln lim`. No lee mayúsculas ni matrices: esas van en LaTeX.
+- Con letra de 12 personas que no se usaron para entrenar acierta el 96 % de los símbolos sueltos y el 86 % de las fórmulas completas (armadas con sus símbolos). Lo que falle se corrige tocando el símbolo.
+- Para volver a entrenar: descarga [UJI Pen Characters (Version 2)](https://archive.ics.uci.edu/dataset/177) (Llorens et al., UCI, CC BY 4.0) y corre `node entrenamiento/amano.js ujipenchars2.txt /tmp/amano && python entrenamiento/amano.py /tmp/amano`; `node entrenamiento/amano-formulas.js ujipenchars2.txt` mide las fórmulas completas.
+
 ## Plantillas y temporizador
 
 - En el inicio, **Plantillas** crea una pizarra con un formato listo; dentro de una pizarra, Menú → *Página con plantilla…* la agrega como página. Lo impreso está bloqueado: se escribe encima sin dañarlo. Con cuenta, cualquier pizarra puede ser una plantilla propia (tres puntos → *Usar como plantilla*). Para agregar otra a la app, súmala a la lista de `plantillas.js`.
