@@ -120,7 +120,7 @@ const S = { tool: 'pen', lastShape: 'line', color: '#1d1d1f', eraserMode: 'area'
 const SMOOTH = [0, 0.35, 0.55, 0.72];
 const HOLD_MS = 480;
 let doc, cur = 0, filePath = null;
-let live = null, act = null, useCache = false, cacheValid = false, raf = 0;
+let live = null, act = null, raf = 0;
 let hover = null, spaceDown = false, penSeen = false, clipboard = null;
 const touches = new Map();
 let laser = [], laserOn = false;
@@ -128,7 +128,7 @@ let laser = [], laserOn = false;
 const mkPage = (from) => ({ bg: from ? from.bg : 'grid', board: from ? from.board : 'white', items: [], undo: [], redo: [], view: from && from.view ? { ...from.view } : null });
 const P = () => doc.pages[cur];
 // Ganchos de nube.js (cuentas y trabajo en vivo). Sin él, la pizarra funciona igual que siempre en este dispositivo.
-const NUBE = { activa: false, soloVer: false, vivas: 0, cambio() {}, guardar() {}, soltar() {}, dibujar() {}, encima() {}, abrirPanel() {}, guardarEnCuenta() {}, conCuenta: () => false, nueva() {}, enInicio: false, abrirInicio() {} };
+const NUBE = { activa: false, soloVer: false, vivas: 0, cambio() {}, guardar() {}, soltar() {}, dibujar() {}, encima() {}, abrirPanel() {}, guardarEnCuenta() {}, guardarLuego() {}, conCuenta: () => false, nueva() {}, enInicio: false, abrirInicio() {}, cerrarInicio() {} };
 const soloVer = () => { if (NUBE.soloVer) toast('Solo puedes ver esta pizarra'); return NUBE.soloVer; };
 const r2 = (n) => Math.round(n * 100) / 100;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -785,18 +785,31 @@ function buildInk(it) {
   });
   return { path: unionPath(simplifyQ(Q)) };
 }
+// Mover un trazo no obliga a rehacer su forma: se dibuja corrido (dx, dy).
 function inkPath(it) {
-  const n = it.pts.length, l = it.pts[n - 1];
-  const key = `${n}|${it.w}|${it.k}|${it.pts[0][0]},${it.pts[0][1]}|${l[0]},${l[1]}`;
-  const c = inkCache.get(it); if (c && c.key === key) return c.ink;
-  const ink = buildInk(it); inkCache.set(it, { key, ink }); return ink;
+  const p = it.pts, n = p.length, e = puntas(p), c = inkCache.get(it), cerca = (a, b) => Math.abs(a - b) < 0.025;
+  if (c && c.pts === p && c.n === n && c.w === it.w && c.k === it.k && c.pr === it.pr && c.ct === it.ct) {
+    const dx = e[0] - c.e[0], dy = e[1] - c.e[1];
+    if (cerca(e[2] - c.e[2], dx) && cerca(e[3] - c.e[3], dy) && cerca(e[4] - c.e[4], dx) && cerca(e[5] - c.e[5], dy)) { c.dx = dx; c.dy = dy; return c; }
+  }
+  const q = { pts: p, n, w: it.w, k: it.k, pr: it.pr, ct: it.ct, e, dx: 0, dy: 0, ink: null, fino: null, paso: 0 }; inkCache.set(it, q); return q;
+}
+// De lejos un trazo mide un par de píxeles de grueso: una línea sencilla se ve igual y cuesta mucho menos.
+const GRUESO = { pen: 0.95, fountain: 0.75, pencil: 0.85 };
+function lineaFina(c) {
+  const paso = 2 ** Math.round(Math.log2(1.4 / escala)); if (c.fino && c.paso === paso) return c.fino;
+  const p = c.pts, dx = c.dx, dy = c.dy, path = new Path2D(), n = c.n; let x = p[0][0], y = p[0][1]; path.moveTo(x - dx, y - dy);
+  for (let i = 1; i < n - 1; i++) { const q = p[i]; if (Math.abs(q[0] - x) + Math.abs(q[1] - y) < paso) continue; x = q[0]; y = q[1]; path.lineTo(x - dx, y - dy); }
+  path.lineTo(p[n - 1][0] - dx + (n === 1 ? 0.01 : 0), p[n - 1][1] - dy); c.fino = path; c.paso = paso; return path;
 }
 const pw = (p) => 0.3 + p * 1.25;
 function drawStroke(ctx, it) {
   const pts = it.pts; if (!pts || !pts.length) return;
   if (it.k && !it.er && !it.hl) {
     ctx.save(); ctx.fillStyle = adapt(it.c); ctx.globalAlpha = (it.k === 'pencil' ? 0.8 : 1) * (it.o ?? 1);
-    const ink = inkPath(it);
+    const c = inkPath(it); if (c.dx || c.dy) ctx.translate(c.dx, c.dy);
+    if (it.w * escala < 2.6) { ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = it.w * (GRUESO[it.k] || 1); ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(lineaFina(c)); ctx.restore(); return; }
+    const ink = (c.ink ||= buildInk(c.dx || c.dy ? { ...it, pts: it.pts.map((q) => [q[0] - c.dx, q[1] - c.dy, q[2]]) } : it));
     if (ink.stroke) { ctx.strokeStyle = ctx.fillStyle; ctx.lineWidth = ink.lw; ctx.lineCap = 'round'; ctx.lineJoin = 'round'; ctx.stroke(ink.path); }
     else ctx.fill(ink.path);
     ctx.restore(); return;
@@ -844,7 +857,7 @@ const SIN_IMG = new Image();
 function getImg(src) {
   if (String(src).startsWith('a:')) return SIN_IMG; // imagen de una pizarra compartida que todavía se está bajando
   let im = imgCache.get(src);
-  if (!im) { im = new Image(); im.onload = () => { cacheValid = false; req(); }; im.src = src; imgCache.set(src, im); }
+  if (!im) { im = new Image(); im.onload = () => { pintor.todo = true; req(); }; im.src = src; imgCache.set(src, im); }
   return im;
 }
 function drawImageItem(ctx, it) {
@@ -858,9 +871,10 @@ function drawImageItem(ctx, it) {
 function drawImages(ctx, p) { for (const it of p.items) if (it.t === 'image') drawImageItem(ctx, it); }
 // Capa de fondo: imágenes, gráficas y todo lo bloqueado se dibuja debajo de la tinta (la goma no lo borra).
 const onBg = (it) => it.t === 'image' || it.t === 'plane' || !!it.locked;
-function drawBgItems(ctx, p) {
+function drawBgItems(ctx, p, vista) {
   for (const it of p.items) {
     if (!onBg(it)) continue;
+    if (vista && it.t !== 'plane') { const b = cajaPintada(ficha(it)); if (b[0] > vista[2] || b[2] < vista[0] || b[1] > vista[3] || b[3] < vista[1]) continue; }
     ctx.save();
     try { if (it.t === 'image') drawImageItem(ctx, it); else drawItem(ctx, it); }
     catch (err) { if (!drawErrShown) { drawErrShown = true; console.error('No se pudo dibujar un elemento', it && it.t, err); } }
@@ -929,13 +943,13 @@ function buildDash() {
 const triPts = (it) => { const l = Math.min(it.x1, it.x2), r = Math.max(it.x1, it.x2), t = Math.min(it.y1, it.y2), b = Math.max(it.y1, it.y2); return [[(l + r) / 2, t], [r, b], [l, b]]; };
 
 /* ---------- Geometría / selección ---------- */
-function bbox(it) {
+function bbox(it) { return it.t === 'math' ? mathBox(it) : ficha(it).caja; }
+function medir(it) {
   if (it.t === 'stroke' || it.t === 'poly') {
     let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
     for (const p of it.pts) { if (p[0] < a) a = p[0]; if (p[1] < b) b = p[1]; if (p[0] > c) c = p[0]; if (p[1] > d) d = p[1]; }
     const m = it.w * (it.pr || it.k ? 0.9 : 0.5) + (it.t === 'poly' ? 1 : 0); return [a - m, b - m, c + m, d + m];
   }
-  if (it.t === 'math') return mathBox(it);
   if (it.t === 'text') {
     measureX.font = FONT(it.size); const lines = it.s.split('\n');
     const w = Math.max(...lines.map((l) => measureX.measureText(l).width), it.size * 0.3);
@@ -946,7 +960,7 @@ function bbox(it) {
 }
 function unionBox(items) {
   let r = null;
-  for (const it of items) { const b = bbox(it); r = r ? [Math.min(r[0], b[0]), Math.min(r[1], b[1]), Math.max(r[2], b[2]), Math.max(r[3], b[3])] : b; }
+  for (const it of items) { const b = bbox(it); r = r ? [Math.min(r[0], b[0]), Math.min(r[1], b[1]), Math.max(r[2], b[2]), Math.max(r[3], b[3])] : b.slice(); }
   return r;
 }
 function segDist(px, py, ax, ay, bx, by) {
@@ -956,6 +970,7 @@ function segDist(px, py, ax, ay, bx, by) {
 }
 function hit(it, x, y, r) {
   if (it.er) return false;
+  { const b = bbox(it), m = r + (it.w || 0) * 0.5; if (x < b[0] - m || x > b[2] + m || y < b[1] - m || y > b[3] + m) return false; }
   if (it.t === 'stroke') {
     const tol = r + it.w / 2 * (it.pr ? 1.4 : 1); const p = it.pts;
     if (p.length === 1) return Math.hypot(x - p[0][0], y - p[0][1]) <= tol;
@@ -993,6 +1008,31 @@ function moveItem(it, dx, dy) {
   else { it.x1 += dx; it.x2 += dx; it.y1 += dy; it.y2 += dy; }
 }
 
+/* ---------- Ficha de cada elemento ----------
+   Lo que cuesta calcular (texto JSON, caja) se guarda mientras el elemento no cambie. Al cambiar se hace otra ficha,
+   así que comparar fichas también dice qué hay que repintar o enviar. */
+const fichas = new WeakMap();
+class Ficha {
+  constructor(it) {
+    const p = it.pts; this.it = it; this.o = { ...it }; this.n = 0; this.hondo = false; this.np = p ? p.length : 0; this.ends = p && p.length ? puntas(p) : null;
+    for (const k in it) { this.n++; if (k !== 'pts' && it[k] !== null && typeof it[k] === 'object') this.hondo = true; }
+    this._j = this.hondo ? JSON.stringify(it) : ''; this._c = null; this._d = '';
+  }
+  get json() { return (this._j ||= JSON.stringify(this.it)); }
+  get caja() { return (this._c ||= medir(this.it)); }
+  // Como viaja en vivo: sin id ni orden.
+  get datos() { if (!this._d) { const { id, z, ...d } = this.it; this._d = JSON.stringify(d); } return this._d; }
+  vale(it) {
+    const o = this.o; let n = 0; for (const k in it) { if (it[k] !== o[k]) return false; n++; }
+    if (n !== this.n) return false;
+    if (this.ends) { const p = it.pts, e = this.ends; if (p.length !== this.np) return false; const a = p[0], b = p[p.length >> 1], c = p[p.length - 1]; if (a[0] !== e[0] || a[1] !== e[1] || b[0] !== e[2] || b[1] !== e[3] || c[0] !== e[4] || c[1] !== e[5]) return false; }
+    return !this.hondo || JSON.stringify(it) === this._j;
+  }
+}
+const puntas = (p) => { const a = p[0], b = p[p.length >> 1], c = p[p.length - 1]; return [a[0], a[1], b[0], b[1], c[0], c[1]]; };
+function ficha(it) { let f = fichas.get(it); if (!f || !f.vale(it)) fichas.set(it, (f = new Ficha(it))); return f; }
+function olvidar(it) { fichas.delete(it); inkCache.delete(it); }
+
 /* ---------- Render ---------- */
 function req() { if (!raf) raf = requestAnimationFrame(render); }
 // Deja el contexto limpio: sin recortes, transformaciones ni estados guardados que hayan quedado de un dibujo interrumpido.
@@ -1007,32 +1047,104 @@ function drawSafe(ctx, it) {
   catch (err) { if (!drawErrShown) { drawErrShown = true; console.error('No se pudo dibujar un elemento', it && it.t, err); } }
   finally { ctx.restore(); }
 }
+// La tinta se pinta una vez en cacheC. Después solo se repinta la parte que cambió: al mover el lienzo se corre lo ya
+// pintado y se completan los bordes; al escribir o borrar, solo ese rincón.
+const pintor = { todo: true, p: null, v: { x: 0, y: 0, s: 0 }, board: '', lista: [], costo: 0, cuando: 0, bg: [], claveBg: '', reloj: 0 };
+let escala = 99; // píxeles reales por unidad de la pizarra en lo que se está pintando
+const margen = (it) => 3 / escala + (it.t === 'text' || it.t === 'math' ? it.size * 0.5 : it.t === 'arrow' ? Math.max(10, it.w * 4) : it.pdf ? 34 : (it.w || 0));
+function cajaPintada(f) { const b = bbox(f.it), m = margen(f.it); return (f.pint = [b[0] - m, b[1] - m, b[2] + m, b[3] + m]); }
+// Qué fichas salieron, entraron o cambiaron entre dos listas.
+function diferencias(A, B) {
+  let i = 0, a = A.length, b = B.length; while (i < a && i < b && A[i] === B[i]) i++;
+  while (a > i && b > i && A[a - 1] === B[b - 1]) { a--; b--; }
+  if (i === a && i === b) return [];
+  const x = A.slice(i, a), y = B.slice(i, b), X = new Set(x), Y = new Set(y), qx = x.filter((f) => Y.has(f)), qy = y.filter((f) => X.has(f));
+  if (qx.some((f, k) => f !== qy[k])) return [...x, ...y]; // cambió el orden
+  return [...x.filter((f) => !Y.has(f)), ...y.filter((f) => !X.has(f))];
+}
+function pintarTinta(p, v, sin) {
+  const T = pintor, cw = cacheC.width, ch = cacheC.height, t0 = performance.now();
+  if (!T.todo && T.p === p && T.board === p.board && T.v.s !== v.s && T.costo > 14 && t0 - T.cuando < 300) { // zoom con mucho dibujado: se estira lo que hay y se afina al parar
+    const k = v.s / T.v.s; inkX.setTransform(k, 0, 0, k, DPR * (v.x - T.v.x * k), DPR * (v.y - T.v.y * k)); inkX.drawImage(cacheC, 0, 0);
+    clearTimeout(T.reloj); T.reloj = setTimeout(() => { T.cuando = 0; req(); }, 110); return;
+  }
+  const lista = []; for (const it of p.items) if (!onBg(it) && !(sin && sin.has(it))) lista.push(ficha(it));
+  escala = DPR * v.s;
+  let dx = 0, dy = 0, zonas = null;
+  if (!T.todo && T.p === p && T.board === p.board && T.v.s === v.s) {
+    dx = Math.round((v.x - T.v.x) * DPR); dy = Math.round((v.y - T.v.y) * DPR);
+    const dif = diferencias(T.lista, lista);
+    if (Math.abs(dx) < cw && Math.abs(dy) < ch && dif.length < 1500) {
+      zonas = [];
+      if (dx) zonas.push(dx > 0 ? [0, 0, dx, ch] : [cw + dx, 0, cw, ch]);
+      if (dy) zonas.push(dy > 0 ? [0, 0, cw, dy] : [0, ch + dy, cw, ch]);
+      for (const f of dif) {
+        for (const c of [f.pint, cajaPintada(f)]) {
+          if (!c) continue;
+          const z = [Math.max(0, Math.floor(DPR * (c[0] * v.s + v.x))), Math.max(0, Math.floor(DPR * (c[1] * v.s + v.y))), Math.min(cw, Math.ceil(DPR * (c[2] * v.s + v.x))), Math.min(ch, Math.ceil(DPR * (c[3] * v.s + v.y)))];
+          if (z[2] > z[0] && z[3] > z[1]) sumarZona(zonas, z);
+        }
+      }
+      if (zonas.reduce((a, z) => a + (z[2] - z[0]) * (z[3] - z[1]), 0) > cw * ch * 0.7) zonas = null;
+    }
+  }
+  const todo = !zonas; if (todo) zonas = [[0, 0, cw, ch]];
+  else if (dx || dy) { cacheX.setTransform(1, 0, 0, 1, 0, 0); cacheX.globalCompositeOperation = 'copy'; cacheX.drawImage(cacheC, dx, dy); cacheX.globalCompositeOperation = 'source-over'; }
+  for (const z of zonas) {
+    cacheX.save(); cacheX.setTransform(1, 0, 0, 1, 0, 0); cacheX.beginPath(); cacheX.rect(z[0], z[1], z[2] - z[0], z[3] - z[1]); cacheX.clip(); cacheX.clearRect(z[0], z[1], z[2] - z[0], z[3] - z[1]);
+    cacheX.setTransform(DPR * v.s, 0, 0, DPR * v.s, DPR * v.x, DPR * v.y);
+    const a = (z[0] / DPR - v.x) / v.s, b = (z[1] / DPR - v.y) / v.s, c = (z[2] / DPR - v.x) / v.s, d = (z[3] / DPR - v.y) / v.s;
+    for (const f of lista) { const q = f.escala === escala && f.pint && f.it.t !== 'math' ? f.pint : (f.escala = escala, cajaPintada(f)); if (q[0] < c && q[2] > a && q[1] < d && q[3] > b) drawSafe(cacheX, f.it); }
+    cacheX.restore();
+  }
+  T.todo = false; T.p = p; T.board = p.board; T.v = { x: v.x, y: v.y, s: v.s }; T.lista = lista;
+  if (todo) T.costo = performance.now() - t0; T.cuando = performance.now();
+  inkX.setTransform(1, 0, 0, 1, 0, 0); inkX.drawImage(cacheC, 0, 0);
+}
+function sumarZona(Z, z) {
+  for (let i = 0; i < Z.length; i++) {
+    const q = Z[i]; if (z[0] > q[2] || z[2] < q[0] || z[1] > q[3] || z[3] < q[1]) continue;
+    Z.splice(i, 1); sumarZona(Z, [Math.min(z[0], q[0]), Math.min(z[1], q[1]), Math.max(z[2], q[2]), Math.max(z[3], q[3])]); return;
+  }
+  if (Z.length < 12) { Z.push(z); return; }
+  const q = Z.pop(); sumarZona(Z, [Math.min(z[0], q[0]), Math.min(z[1], q[1]), Math.max(z[2], q[2]), Math.max(z[3], q[3])]);
+}
+function pintarFondo(p, v) {
+  const lista = []; for (const it of p.items) if (onBg(it)) lista.push(ficha(it));
+  const clave = [v.x, v.y, v.s, W, H, DPR, p.bg, p.board].join();
+  if (!pintor.todo && pintor.p === p && pintor.claveBg === clave && pintor.bg.length === lista.length && lista.every((f, i) => f === pintor.bg[i])) return;
+  pintor.claveBg = clave; pintor.bg = lista; escala = DPR * v.s;
+  resetCtx(bgX); drawBg(bgX, p, v, W, H, DPR);
+  bgX.setTransform(DPR * v.s, 0, 0, DPR * v.s, DPR * v.x, DPR * v.y);
+  drawBgItems(bgX, p, [-v.x / v.s, -v.y / v.s, (W - v.x) / v.s, (H - v.y) / v.s]);
+}
 function render() {
   raf = 0;
   const p = P(), v = view();
+  v.x = Math.round(v.x * DPR) / DPR; v.y = Math.round(v.y * DPR) / DPR; // en píxeles enteros, para poder correr lo ya pintado sin que se vea borroso
   paintBoard = BOARDS[p.board] || BOARDS.white;
-  resetCtx(bgX); resetCtx(inkX);
-  drawBg(bgX, p, v, W, H, DPR);
-  bgX.setTransform(DPR * v.s, 0, 0, DPR * v.s, DPR * v.x, DPR * v.y);
-  drawBgItems(bgX, p);
-  inkX.setTransform(1, 0, 0, 1, 0, 0);
-  const usarCache = useCache || NUBE.vivas > 0; // mientras alguien dibuja, lo demás no se repinta
-  if (usarCache && cacheValid) inkX.drawImage(cacheC, 0, 0);
-  else {
-    inkX.setTransform(DPR * v.s, 0, 0, DPR * v.s, DPR * v.x, DPR * v.y);
-    for (const it of p.items) if (!onBg(it)) drawSafe(inkX, it);
-    if (usarCache) {
-      cacheX.setTransform(1, 0, 0, 1, 0, 0); cacheX.clearRect(0, 0, cacheC.width, cacheC.height);
-      cacheX.drawImage(inkC, 0, 0); cacheValid = true;
-    }
-  }
+  resetCtx(inkX);
+  pintarFondo(p, v);
+  if (act && act.lejos && act.lejos.v !== [v.x, v.y, v.s].join()) { soltarCapa(act); act.lejos = capaDeMover(); } // cambió el zoom a mitad del movimiento
+  const L = act && act.lejos;
+  pintarTinta(p, v, L && L.quien);
+  if (L) { inkX.setTransform(1, 0, 0, 1, 0, 0); inkX.drawImage(L.capa, Math.round(L.x * v.s * DPR), Math.round(L.y * v.s * DPR)); }
   inkX.setTransform(DPR * v.s, 0, 0, DPR * v.s, DPR * v.x, DPR * v.y);
+  escala = 99;
   if (live) drawSafe(inkX, live);
   NUBE.dibujar(inkX);
   try { drawOverlay(); } catch (err) { console.error(err); }
   if (edState) layoutEditor();
   if (laser.length || laserOn) req();
 }
+// Mover muchos elementos a la vez: se pintan una sola vez en una capa y se corre la capa; al soltar se mueven de verdad.
+function capaDeMover() {
+  const v = view(), capa = document.createElement('canvas'), x = capa.getContext('2d'), quien = new Set(S.sel); capa.width = inkC.width; capa.height = inkC.height;
+  x.setTransform(DPR * v.s, 0, 0, DPR * v.s, DPR * v.x, DPR * v.y); escala = DPR * v.s; paintBoard = BOARDS[P().board] || BOARDS.white;
+  for (const it of P().items) if (quien.has(it) && !onBg(it)) drawSafe(x, it);
+  return { x: 0, y: 0, v: [v.x, v.y, v.s].join(), capa, quien, caja: unionBox(S.sel) };
+}
+function soltarCapa(a) { if (!a || !a.lejos) return; const { x, y } = a.lejos; a.lejos = null; for (const it of S.sel) moveItem(it, x, y); }
 function drawOverlay() {
   resetCtx(ovX);
   updateSelBar();
@@ -1040,7 +1152,7 @@ function drawOverlay() {
   drawInstruments(ovX); drawCompassGuide(ovX);
   ovX.setTransform(DPR, 0, 0, DPR, 0, 0);
   if (S.sel.length) {
-    const b = unionBox(S.sel);
+    const L = act && act.lejos, b = L ? [L.caja[0] + L.x, L.caja[1] + L.y, L.caja[2] + L.x, L.caja[3] + L.y] : unionBox(S.sel);
     if (b) {
       const [ax, ay] = toScreen(b[0], b[1]), [bx, by] = toScreen(b[2], b[3]);
       const lk = S.sel.some((i) => i.locked);
@@ -1121,17 +1233,20 @@ function resize() {
   DPR = window.devicePixelRatio || 1; W = window.innerWidth; H = window.innerHeight;
   for (const c of [bgC, inkC, ovC, cacheC]) { c.width = Math.round(W * DPR); c.height = Math.round(H * DPR); }
   for (const c of [bgC, inkC, ovC]) { c.style.width = W + 'px'; c.style.height = H + 'px'; }
-  cacheValid = false; req();
+  pintor.todo = true; req();
 }
 
 /* ---------- Historial ---------- */
 // Cada paso guarda cómo estaba la página y en qué momento. Al deshacer se vuelve a ese punto y se reponen los cambios
 // que hicieron otras personas desde entonces (p.remotos), así que deshacer solo quita lo tuyo.
 const RELOJ = { t: 0 };
-const foto = (items) => ({ j: JSON.stringify(items), t: RELOJ.t });
+// Los textos de cada elemento se comparten entre pasos: guardar uno cuesta casi nada aunque haya miles de trazos.
+const foto = (items) => ({ l: items.map((it) => ficha(it).json), t: RELOJ.t });
+const mismaFoto = (f, items) => f.l.length === items.length && items.every((it, i) => ficha(it).json === f.l[i]);
 function guardarPaso(p, f) { p.undo.push(f); if (p.undo.length > 300) p.undo.shift(); p.redo = []; }
 function volverA(p, f) {
-  let items = JSON.parse(f.j); const ajenos = (p.remotos || []).filter((o) => o.t > f.t);
+  const aqui = new Map(p.items.map((it) => [ficha(it).json, it])); // lo que no cambió se queda tal cual
+  let items = f.l.map((j) => { const it = aqui.get(j); if (it) { aqui.delete(j); return it; } return JSON.parse(j); }); const ajenos = (p.remotos || []).filter((o) => o.t > f.t);
   if (ajenos.length) {
     const m = new Map(items.map((i) => [i.id || i, i]));
     for (const o of ajenos) { if (o.j) m.set(o.i, JSON.parse(o.j)); else m.delete(o.i); }
@@ -1145,16 +1260,20 @@ function redo() { if (soloVer()) return; commitEditor(); closeGraphPanel(); cons
 let saveTimer = 0, dirty = false;
 function changed() {
   if (gp.it && gp.page && !gp.page.items.includes(gp.it)) { gp.it = null; gp.before = null; gp.page = null; gp.playing.clear(); $('#graphPanel').classList.remove('show'); }
-  cacheValid = false; dirty = true; req(); updateHistoryUI(); setTitle(); NUBE.cambio();
-  clearTimeout(saveTimer); saveTimer = setTimeout(idleSave, 700);
+  dirty = true; req(); updateHistoryUI(); setTitle(); NUBE.cambio();
+  clearTimeout(saveTimer); saveTimer = setTimeout(idleSave, Math.max(700, costoGuardar * 40));
 }
 // El autoguardado serializa toda la pizarra: se hace cuando el navegador está libre y nunca a mitad de un trazo.
+let costoGuardar = 0;
 function idleSave() {
+  if (NUBE.activa) { NUBE.guardarLuego(); return; }
   if (act) { saveTimer = setTimeout(idleSave, 400); return; }
   if (window.requestIdleCallback) requestIdleCallback(() => (act ? idleSave() : autosave()), { timeout: 800 }); else autosave();
 }
 function serialize() {
-  return JSON.stringify({ app: 'mi-pizarra', version: 1, cur, pages: doc.pages.map((p) => ({ bg: p.bg, board: p.board, view: p.view, items: p.items })), ...(FP.items.length ? { float: FP.items } : {}) });
+  const t = performance.now(), pages = doc.pages.map((p) => { const j = JSON.stringify({ bg: p.bg, board: p.board, view: p.view }); return j.slice(0, -1) + ',"items":[' + p.items.map((it) => ficha(it).json).join() + ']}'; });
+  const j = `{"app":"mi-pizarra","version":1,"cur":${cur},"pages":[${pages.join()}]${FP.items.length ? ',"float":' + JSON.stringify(FP.items) : ''}}`;
+  costoGuardar = performance.now() - t; return j;
 }
 let quotaWarned = false, sinRespaldo = false;
 function autosave() {
@@ -1171,7 +1290,7 @@ function loadText(text, path, quiet) {
     for (const pg of doc.pages) { try { migrateErasers(pg); } catch (err) { console.error(err); } }
     cur = clamp(d.cur | 0, 0, doc.pages.length - 1); filePath = path || null; S.sel = []; dirty = false;
     FP.items = Array.isArray(d.float) ? d.float.filter((i) => i && FP_TYPES.includes(i.t)) : []; FP.undo = []; FP.redo = []; fpDraw();
-    syncColorToBoard(); afterPageChange(); if (!quiet) toast('Pizarra abierta');
+    syncColorToBoard(); afterPageChange(); if (!quiet) { NUBE.cerrarInicio(true); toast('Pizarra abierta'); }
     return true;
   } catch (_) { if (!quiet) toast('No se pudo abrir: archivo no válido'); return false; }
 }
@@ -1194,7 +1313,7 @@ function doPinch() {
   const d = Math.hypot(a.x - b.x, a.y - b.y), m = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
   const v = view(), ns = clamp(act.v0.s * d / act.d, 0.15, 8), k = ns / act.v0.s;
   v.s = ns; v.x = m.x - (act.m.x - act.v0.x) * k; v.y = m.y - (act.m.y - act.v0.y) * k;
-  cacheValid = false; updateZoomUI(); req();
+  updateZoomUI(); req();
 }
 
 ovC.addEventListener('pointerdown', (e) => {
@@ -1205,7 +1324,7 @@ ovC.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'pen') penSeen = true;
   if (e.pointerType === 'touch') {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (touches.size === 2) { live = null; useCache = false; laserOn = false; act = startPinch(); req(); return; }
+    if (touches.size === 2) { live = null; laserOn = false; act = startPinch(); req(); return; }
     if (touches.size > 2) return;
     if (penSeen) { try { ovC.setPointerCapture(e.pointerId); } catch (_) {} startPan(e); return; }
   }
@@ -1246,7 +1365,7 @@ ovC.addEventListener('pointerdown', (e) => {
       const rs = rulerSnapFor(wx, wy, live.w);
       if (rs) { act.assist = false; act.ruler = rs; const [px, py] = rulerProject(wx, wy, rs.off); live.pts = [[r2(px), r2(py), 0.5]]; delete live.pr; if (live.k && live.k !== 'pencil') live.k = 'marker'; }
       else armHold();
-      useCache = true; cacheValid = false; break;
+      break;
     }
     case 'eraser':
       if (S.eraserMode === 'stroke') { act = { type: 'erase', id, did: false, tempEraser: penEraser }; eraseAt(wx, wy); }
@@ -1259,7 +1378,7 @@ ovC.addEventListener('pointerdown', (e) => {
       if (t !== 'plane' && S.op < 1) live.o = S.op;
       if (t !== 'plane' && S.dash !== 'solid') live.ds = S.dash;
       if (t === 'plane') { live.grid = true; live.ex = []; live.params = {}; live.u = GRID; live.kx = 1; live.ky = 1; live.w = Math.max(live.w, 2); }
-      act = { type: 'shape', tool, id, sx: e.clientX, sy: e.clientY, wx, wy }; useCache = true; cacheValid = false; break;
+      act = { type: 'shape', tool, id, sx: e.clientX, sy: e.clientY, wx, wy }; break;
     }
     case 'text': {
       e.preventDefault();
@@ -1271,7 +1390,7 @@ ovC.addEventListener('pointerdown', (e) => {
       const h = hitTest(wx, wy, 4 / v.s, 'math');
       openMathEditor(h ? { item: h } : { x: wx, y: wy - WIDTHS.text.v * 0.6 / v.s }); break;
     }
-    case 'compass': act = { type: 'compass', id, C: [wx, wy], P: [wx, wy], r: 0, a0: null, last: 0, sweep: 0, lockR: false }; useCache = true; cacheValid = false; break;
+    case 'compass': act = { type: 'compass', id, C: [wx, wy], P: [wx, wy], r: 0, a0: null, last: 0, sweep: 0, lockR: false }; break;
     case 'laser': act = { type: 'laser', id }; laserOn = true; laser.push({ x: wx, y: wy, t: performance.now() }); break;
     case 'select': selectDown(e, wx, wy); break;
     case 'lasso': lassoDown(e, wx, wy); break;
@@ -1296,7 +1415,7 @@ ovC.addEventListener('pointermove', (e) => {
   const v = view();
   if (act.type === 'pan') {
     if (e.pointerId !== act.id) return;
-    v.x = act.v0.x + (e.clientX - act.sx); v.y = act.v0.y + (e.clientY - act.sy); cacheValid = false; req(); return;
+    v.x = act.v0.x + (e.clientX - act.sx); v.y = act.v0.y + (e.clientY - act.sy); req(); return;
   }
   if (e.pointerId !== act.id) return;
   if (act.type === 'brushAdj') {
@@ -1389,13 +1508,13 @@ ovC.addEventListener('pointermove', (e) => {
         const nx = act.ax + sx * w, ny = act.ay + sy * h;
         it.x1 = r2(Math.min(act.ax, nx)); it.x2 = r2(Math.max(act.ax, nx)); it.y1 = r2(Math.min(act.ay, ny)); it.y2 = r2(Math.max(act.ay, ny));
       }
-      cacheValid = false; break;
+      break;
     }
     case 'move': {
       const dx = wx - act.lx, dy = wy - act.ly;
-      if (!act.moved) { if (Math.hypot(dx, dy) * v.s < 2) return; snap(); act.moved = true; }
-      for (const it of S.sel) moveItem(it, dx, dy);
-      act.lx = wx; act.ly = wy; cacheValid = false; break;
+      if (!act.moved) { if (Math.hypot(dx, dy) * v.s < 2) return; snap(); act.moved = true; if (S.sel.length > 150) act.lejos = capaDeMover(); }
+      if (act.lejos) { act.lejos.x += dx; act.lejos.y += dy; } else for (const it of S.sel) moveItem(it, dx, dy);
+      act.lx = wx; act.ly = wy; break;
     }
   }
   req();
@@ -1417,7 +1536,7 @@ function endPointer(e) {
       showSizeGuide(); break;
     }
     case 'compass': {
-      const v = view(); live = null; useCache = false;
+      const v = view(); live = null;
       if (a.a0 !== null && a.r * v.s > 6 && e.type !== 'pointercancel') {
         const sweep = Math.abs(a.sweep) < 0.09 ? 2 * Math.PI : a.sweep;
         snap(); P().items.push({ t: 'stroke', k: 'marker', c: S.color, w: r2(WIDTHS.shape.v / v.s), pts: compassPoints(a.C, a.r, a.a0, sweep), ...(S.op < 1 ? { o: S.op } : {}) });
@@ -1430,14 +1549,14 @@ function endPointer(e) {
         if (a.assist && S.smooth && a.raw && live.pts.length > 2) {
           const l = live.pts[live.pts.length - 1];
           if (Math.hypot(a.raw[0] - l[0], a.raw[1] - l[1]) > 0.5 / view().s) live.pts.push([r2(a.raw[0]), r2(a.raw[1]), l[2]]);
-          smoothPts(live.pts, [0, 1, 2, 4][S.smooth]);
+          smoothPts(live.pts, [0, 1, 2, 4][S.smooth]); olvidar(live);
         }
         snap(); P().items.push(live);
       }
-      live = null; useCache = false; changed(); break;
+      live = null; changed(); break;
     case 'snapped':
       if (live && e.type !== 'pointercancel') { snap(); P().items.push(live); }
-      live = null; useCache = false; changed(); break;
+      live = null; changed(); break;
     case 'erase': if (a.did) changed(); break;
     case 'shape': finishShape(a, e); break;
     case 'laser': laserOn = false; break;
@@ -1446,7 +1565,7 @@ function endPointer(e) {
       const found = P().items.filter((it) => { if (it.er || it.locked) return false; const b = bbox(it); return b[0] <= r[2] && b[2] >= r[0] && b[1] <= r[3] && b[3] >= r[1]; });
       S.sel = a.add ? [...new Set([...S.sel, ...found])] : found; break;
     }
-    case 'move': case 'resize': if (a.moved) changed(); break;
+    case 'move': case 'resize': soltarCapa(a); if (a.moved) changed(); break;
     case 'lasso': finishLasso(a); break;
   }
   req();
@@ -1488,7 +1607,7 @@ ovC.addEventListener('wheel', (e) => {
   if (e.ctrlKey || e.metaKey) { zoomAt(Math.exp(-clamp(e.deltaY, -60, 60) * 0.008), e.clientX, e.clientY); return; }
   if (S.wheel === 'zoom' && !e.shiftKey) { zoomAt(Math.exp(-clamp(e.deltaY, -60, 60) * 0.006), e.clientX, e.clientY); return; }
   if (e.shiftKey && !e.deltaX) v.x -= e.deltaY; else { v.x -= e.deltaX; v.y -= e.deltaY; }
-  cacheValid = false; req();
+  req();
 }, { passive: false });
 
 function constrain(it, x, y) {
@@ -1557,7 +1676,6 @@ function eraseArea(A, B, R, items = P().items, track = true) {
     items.splice(i, 1, ...out); changedAny = true;
     if (S.sel.includes(it)) S.sel = S.sel.filter((s) => s !== it);
   }
-  if (changedAny) cacheValid = false;
   return changedAny;
 }
 // Pizarras guardadas con la goma antigua: convierte esas marcas en cortes reales.
@@ -1578,13 +1696,13 @@ function eraseAt(x, y) {
     if (items[i].t === 'image' || items[i].t === 'plane' || items[i].locked) continue;
     if (hit(items[i], x, y, r)) {
       if (!act.did) { snap(); act.did = true; }
-      const [it] = items.splice(i, 1); S.sel = S.sel.filter((s) => s !== it); cacheValid = false;
+      const [it] = items.splice(i, 1); S.sel = S.sel.filter((s) => s !== it);
     }
   }
 }
 
 function finishShape(a, e) {
-  const it = live; live = null; useCache = false;
+  const it = live; live = null;
   const tiny = Math.hypot(e.clientX - a.sx, e.clientY - a.sy) < 8;
   if (it.t === 'plane') {
     if (tiny || Math.abs(it.x2 - it.x1) < GRID * 2 || Math.abs(it.y2 - it.y1) < GRID * 2) {
@@ -1803,7 +1921,7 @@ function recognize(st) {
 function zoomAt(f, cx, cy) {
   const v = view(), ns = clamp(v.s * f, 0.15, 8), k = ns / v.s;
   v.x = cx - (cx - v.x) * k; v.y = cy - (cy - v.y) * k; v.s = ns;
-  cacheValid = false; updateZoomUI(); req();
+  updateZoomUI(); req();
 }
 function updateZoomUI() { $('#zoomLabel').textContent = Math.round(view().s * 100) + '%'; }
 
@@ -1821,7 +1939,7 @@ function openEditor(o) {
     st = { x: o.x, y: o.y - size * 0.65, c: S.color, size, orig: '', before: null, idx: -1, o: S.op };
   }
   edState = st; ed.value = st.orig; ed.style.color = inkColor(st.c); ed.style.display = 'block';
-  cacheValid = false; layoutEditor(); req();
+  layoutEditor(); req();
   setTimeout(() => { ed.focus(); ed.setSelectionRange(ed.value.length, ed.value.length); }, 0);
 }
 function layoutEditor() {
@@ -1840,7 +1958,7 @@ function commitEditor() {
   if ((st.o ?? 1) < 1) item.o = st.o;
   if (st.id) { item.id = st.id; item.z = st.z; }
   if (st.before !== null) {
-    if (s === st.orig && st.c === st.c0 && st.size === st.size0) { p.items.splice(st.idx, 0, { ...item, s: st.orig }); cacheValid = false; req(); return; }
+    if (s === st.orig && st.c === st.c0 && st.size === st.size0) { p.items.splice(st.idx, 0, { ...item, s: st.orig }); req(); return; }
     guardarPaso(p, st.before);
     if (s) p.items.splice(st.idx, 0, item);
   } else {
@@ -1884,7 +2002,7 @@ function closeGraphPanel() {
   const it = gp.it; gp.playing.clear();
   it.ex = it.ex.filter((r) => r.e.trim());
   const pg = gp.page || P();
-  if (gp.before !== null && pg.items.includes(it) && gp.before.j !== JSON.stringify(pg.items)) { pg.undo.push(gp.before); pg.redo = []; }
+  if (gp.before !== null && pg.items.includes(it) && !mismaFoto(gp.before, pg.items)) { pg.undo.push(gp.before); pg.redo = []; }
   gp.it = null; gp.before = null; gp.page = null;
   $('#graphPanel').classList.remove('show');
   if (fpShifted) { fpShifted = false; fpLayout(); }
@@ -1898,7 +2016,7 @@ function graphDone() {
   if (pg === FPAGE) fpDraw();
   req();
 }
-function gpChanged() { NUBE.cambio(); cacheValid = false; req(); if (gp.page === FPAGE) fpDraw(); updateGPStatus(); clearTimeout(saveTimer); saveTimer = setTimeout(autosave, 700); dirty = true; }
+function gpChanged() { NUBE.cambio(); req(); if (gp.page === FPAGE) fpDraw(); updateGPStatus(); clearTimeout(saveTimer); saveTimer = setTimeout(autosave, 700); dirty = true; }
 function buildGPRows() {
   const box = $('#gpRows'); box.textContent = '';
   gp.it.ex.forEach((r, i) => {
@@ -2036,7 +2154,7 @@ function loadMathJax() {
     if (mjState === 'loading') return;
     mjState = 'loading';
     window.MathJax = {
-      loader: { load: [] }, startup: { typeset: false, ready: () => { window.MathJax.startup.defaultReady(); mjState = 'ready'; mjWaiters.splice(0).forEach(([r]) => r()); mathCache.clear(); cacheValid = false; req(); } },
+      loader: { load: [] }, startup: { typeset: false, ready: () => { window.MathJax.startup.defaultReady(); mjState = 'ready'; mjWaiters.splice(0).forEach(([r]) => r()); mathCache.clear(); pintor.todo = true; req(); } },
       svg: { fontCache: 'none' }, tex: { packages: { '[+]': ['ams', 'cancel', 'color', 'mhchem'] } }
     };
     const sc = document.createElement('script'); sc.src = 'vendor/mathjax/tex-svg-full.js?v=3'; sc.async = true;
@@ -2060,12 +2178,12 @@ function mathEntry(tex, color) {
     try {
       const { svg, wEm, hEm, err } = texToSvg(tex);
       svg.setAttribute('style', `color:${color}`); svg.setAttribute('width', wEm * 64 + 'px'); svg.setAttribute('height', hEm * 64 + 'px');
-      const img = new Image(); img.onload = () => { cacheValid = false; req(); };
+      const img = new Image(); img.onload = () => { pintor.todo = true; req(); };
       img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(new XMLSerializer().serializeToString(svg));
       e = { img, wEm, hEm, err };
     } catch (_) { e = { img: null, wEm: 2, hEm: 1, err: 'error' }; }
     mathCache.set(key, e);
-    if (mathCache.size > 300) mathCache.delete(mathCache.keys().next().value);
+    if (mathCache.size > 3000) mathCache.delete(mathCache.keys().next().value);
   }
   return e;
 }
@@ -2620,7 +2738,11 @@ function loadPdfJs() {
 }
 const pdfInput = document.createElement('input'); pdfInput.type = 'file'; pdfInput.accept = 'application/pdf,.pdf'; pdfInput.hidden = true;
 document.body.appendChild(pdfInput);
-pdfInput.addEventListener('change', () => { const f = pdfInput.files[0]; pdfInput.value = ''; if (f) importPdf(f); });
+pdfInput.addEventListener('change', async () => {
+  const f = pdfInput.files[0]; pdfInput.value = ''; if (!f) return;
+  if (NUBE.enInicio) { if (NUBE.conCuenta() && !(await NUBE.nueva(f.name.replace(/\.pdf$/i, '').slice(0, 80)))) return; NUBE.cerrarInicio(true); } // desde el inicio va a una pizarra nueva
+  importPdf(f);
+});
 let pdfBusy = false;
 async function importPdf(file) {
   if (pdfBusy || soloVer()) return; pdfBusy = true;
@@ -2751,7 +2873,7 @@ window.addEventListener('keydown', (e) => {
 }, true);
 
 /* ---------- Páginas ---------- */
-function afterPageChange() { if (gp.it && gp.page !== FPAGE && !P().items.includes(gp.it)) closeGraphPanel(); syncColorToBoard(); S.sel = []; live = null; act = null; cacheValid = false; updatePageUI(); updateHistoryUI(); updateZoomUI(); updateBgPop(); setTitle(); req(); if (FP.open) fpDraw(); }
+function afterPageChange() { if (gp.it && gp.page !== FPAGE && !P().items.includes(gp.it)) closeGraphPanel(); syncColorToBoard(); S.sel = []; live = null; act = null; updatePageUI(); updateHistoryUI(); updateZoomUI(); updateBgPop(); setTitle(); req(); if (FP.open) fpDraw(); }
 function goPage(i) { commitEditor(); const n = clamp(i, 0, doc.pages.length - 1); if (n === cur) return; cur = n; syncColorToBoard(); afterPageChange(); autosave(); }
 function addPage() { if (soloVer()) return; commitEditor(); const np = mkPage(P()); np.view = null; doc.pages.splice(cur + 1, 0, np); cur++; afterPageChange(); changed(); toast(`Página ${cur + 1} creada`); }
 function dupPage() { if (soloVer()) return; commitEditor(); const p = P(); const np = mkPage(p); np.items = JSON.parse(JSON.stringify(p.items)); doc.pages.splice(cur + 1, 0, np); cur++; afterPageChange(); changed(); toast('Página duplicada'); }
@@ -2789,13 +2911,13 @@ function pintarPagina(p, v, cw, ch) {
   const c1 = document.createElement('canvas'); c1.width = cw; c1.height = ch;
   const c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch;
   const x1 = c1.getContext('2d'), x2 = c2.getContext('2d');
-  paintBoard = BOARDS[p.board] || BOARDS.white;
+  paintBoard = BOARDS[p.board] || BOARDS.white; escala = sc < 1 ? sc : 99;
   drawBg(x1, p, v, cw, ch, 1);
   x1.setTransform(sc, 0, 0, sc, v.x, v.y); drawBgItems(x1, p);
   x2.setTransform(sc, 0, 0, sc, v.x, v.y);
   for (const it of p.items) if (!onBg(it)) drawSafe(x2, it);
   x1.setTransform(1, 0, 0, 1, 0, 0); x1.drawImage(c2, 0, 0);
-  paintBoard = BOARDS[P().board] || BOARDS.white;
+  paintBoard = BOARDS[P().board] || BOARDS.white; escala = 99;
   return c1;
 }
 function b64ToBytes(b64) { const bin = atob(b64); const u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return u; }
@@ -2839,14 +2961,28 @@ async function deliver(bytes, name, ext, mime) {
 }
 async function exportPNG() {
   commitEditor();
-  const c = renderPageCanvas(P());
-  const blob = await new Promise((r) => c.toBlob(r, 'image/png'));
-  await deliver(new Uint8Array(await blob.arrayBuffer()), `${baseName()}-pagina-${cur + 1}.png`, 'png', 'image/png');
+  await entregarPNG(P(), `${baseName()}-pagina-${cur + 1}`);
+}
+async function entregarPNG(p, nombre) {
+  const c = renderPageCanvas(p), blob = await new Promise((r) => c.toBlob(r, 'image/png'));
+  await deliver(new Uint8Array(await blob.arrayBuffer()), nombre + '.png', 'png', 'image/png');
+}
+async function entregarPDF(paginas, nombre) {
+  const pages = paginas.map((p) => { const c = renderPageCanvas(p, 2); return { w: c.width, h: c.height, bytes: b64ToBytes(c.toDataURL('image/jpeg', 0.92).split(',')[1]) }; });
+  await deliver(buildPDF(pages), nombre + '.pdf', 'pdf', 'application/pdf');
+}
+// Para el inicio: exporta una pizarra sin abrirla.
+async function exportarOtra(tipo, paginas, nombre) {
+  nombre = nombre.replace(/[\\/:*?"<>|]+/g, ' ').trim() || 'Mi Pizarra';
+  if (tipo === 'pizarra') { const j = JSON.stringify({ app: 'mi-pizarra', version: 1, cur: 0, pages: paginas.map((p) => ({ bg: p.bg, board: p.board, view: p.view, items: p.items })) }); await deliver(new TextEncoder().encode(j), nombre + '.pizarra', 'pizarra', 'application/json'); return; }
+  const lento = (p) => p.items.some((i) => i.t === 'math' || i.t === 'image');
+  if (paginas.some((p) => p.items.some((i) => i.t === 'math'))) await Promise.race([loadMathJax().catch(() => {}), new Promise((ok) => setTimeout(ok, 8000))]);
+  if (paginas.some(lento)) { paginas.filter(lento).forEach((p) => miniatura(p)); await new Promise((ok) => setTimeout(ok, 900)); } // que carguen imágenes y fórmulas
+  if (tipo === 'png') await entregarPNG(paginas[0], nombre); else await entregarPDF(paginas, nombre);
 }
 async function exportPDF(onlyCurrent) {
   commitEditor(); toast('Generando PDF…');
-  const pages = (onlyCurrent === true ? [P()] : doc.pages).map((p) => { const c = renderPageCanvas(p, 2); return { w: c.width, h: c.height, bytes: b64ToBytes(c.toDataURL('image/jpeg', 0.92).split(',')[1]) }; });
-  await deliver(buildPDF(pages), onlyCurrent === true ? `${baseName()}-pagina-${cur + 1}.pdf` : `${baseName()}.pdf`, 'pdf', 'application/pdf');
+  await entregarPDF(onlyCurrent === true ? [P()] : doc.pages, onlyCurrent === true ? `${baseName()}-pagina-${cur + 1}` : baseName());
 }
 const baseName = () => filePath || 'Mi Pizarra';
 
@@ -3335,7 +3471,7 @@ function updateBgPop() {
   m.querySelectorAll('[data-board]').forEach((b) => (b.onclick = () => {
     if (soloVer()) return;
     const old = BOARDS[P().board]; P().board = b.dataset.board; if (FP.open) fpDraw();
-    void old; syncColorToBoard(); cacheValid = false;
+    void old; syncColorToBoard();
     buildColors(); updateBgPop(); changed();
   }));
 }
@@ -3435,8 +3571,8 @@ function paste(offset = 30) {
   clipboard = JSON.stringify(items); setTool('select'); S.sel = items; changed();
 }
 window.addEventListener('keydown', (e) => {
-  if (NUBE.enInicio) return;
-  if ($('#modalBg').classList.contains('show')) { if (e.key === 'Escape' || e.key === 'Enter') closeAbout(); return; }
+  if ($('#modalBg').classList.contains('show')) { if (e.key === 'Escape' || e.key === 'Enter') { e.preventDefault(); closeAbout(); } return; }
+  if (NUBE.enInicio) { if (e.key === 'Escape' && $('#keysPanel').classList.contains('show')) { e.preventDefault(); closeHelp(); } return; }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && ['s', 'o', 'p'].includes(e.key.toLowerCase())) {
     e.preventDefault(); const kk = e.key.toLowerCase();
     if (kk === 's') save(e.shiftKey); else if (kk === 'o') openFile(); else exportPDF(false);
@@ -3552,6 +3688,11 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.9.0', items: [
+    ['⚡', 'Mucho más rápida con pizarras muy llenas: mover, escribir, borrar, deshacer y trabajar en vivo ya no se traban con miles de trazos.'],
+    ['📤', 'Desde el inicio puedes exportar cualquier pizarra a PDF, imagen o archivo, sin abrirla.'],
+    ['☰', 'El inicio tiene su propio menú: abrir archivos y PDF, novedades, atajos, recomendar, instalar y acerca de.']
+  ] },
   { v: '1.8.1', items: [
     ['💾', 'Con tu cuenta, todo se guarda solo: también lo que hiciste antes de entrar y los archivos que abras. No hay que pulsar nada.'],
     ['🏠', 'Botón «Inicio» siempre a la vista, y Atrás (en el navegador o el celular) también te lleva a todas tus pizarras.']
@@ -3752,7 +3893,7 @@ function mostrar(items) {
   v.s = Math.min(v.s, Math.max(0.35, Math.min((W - izq - 48) / (b[2] - b[0]), (H - 170) / (b[3] - b[1]))));
   updateZoomUI();
   v.x = Math.round((izq + W) / 2 - ((b[0] + b[2]) / 2) * v.s); v.y = Math.round(H / 2 - ((b[1] + b[3]) / 2) * v.s);
-  cacheValid = false;
+ 
 }
 const choca = (a, b) => a[0] < b[2] && b[0] < a[2] && a[1] < b[3] && b[1] < a[3];
 
@@ -3875,7 +4016,7 @@ const ACCIONES = {
   fondo(a, out) {
     if (a.fondo && BGS.some((b) => b[0] === a.fondo)) P().bg = a.fondo;
     if (a.tablero && BOARDS[a.tablero]) { P().board = a.tablero; syncColorToBoard(); if (FP.open) fpDraw(); }
-    updateBgPop(); cacheValid = false; out.pinta = true; return 'Fondo cambiado';
+    updateBgPop(); out.pinta = true; return 'Fondo cambiado';
   },
   deshacer(a, out) { out.cerrar(); if (!P().undo.length) { out.abrir(); throw new Error('no hay nada que deshacer'); } undo(); out.abrir(); return 'Deshecho'; },
   rehacer(a, out) { out.cerrar(); if (!P().redo.length) { out.abrir(); throw new Error('no hay nada que rehacer'); } redo(); out.abrir(); return 'Rehecho'; }
@@ -3933,7 +4074,7 @@ const interno = {
   get doc() { return doc; }, set doc(d) { doc = d; }, get cur() { return cur; }, set cur(n) { cur = n; },
   get act() { return act; }, get live() { return live; }, get hover() { return hover; }, get edState() { return edState; }, get sinRespaldo() { return sinRespaldo; },
   toWorld, toScreen, afterPageChange, updatePageUI, updateZoomUI, updateHistoryUI, updateBgPop, syncColorToBoard, commitEditor, closeGraphPanel, closePops, closeHelp, setTool, autosave, drawOverlay, req,
-  nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, newDoc, miniatura, repintar() { cacheValid = false; req(); }, loadText
+  nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, newDoc, miniatura, ficha, exportarOtra, openFile, shareApp, installApp, isStandalone, openHistory, openAbout, showHelp, abrirPDF: () => pdfInput.click(), repintar: req, loadText
 };
 window.MiPizarra = {
   interno,

@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
@@ -11,8 +12,10 @@ import (
 	"path/filepath"
 	"regexp"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/coder/websocket"
 )
@@ -85,6 +88,12 @@ type Sala struct {
 	sucio   bool
 	borrada bool
 	nextK   int64
+	texto   []byte // las páginas en JSON; nil si algo cambió desde que se armó
+
+	carga    sync.Once
+	errCarga error
+	entrando int        // quienes están entrando (con Salas.mu): mientras haya, no se descarga
+	disco    sync.Mutex // una escritura a la vez; se toma antes que mu
 }
 
 type Salas struct {
@@ -97,35 +106,28 @@ func (ss *Salas) ruta(id string) string {
 	return filepath.Join(ss.app.store.dirPizarra(id), "doc.json")
 }
 
-// entrar abre la sala (leyendo el documento si hace falta) y mete la conexión, todo bajo el mismo candado
-// para que GuardarTodo no la descargue en medio.
+// entrar abre la sala (leyendo el documento la primera vez) y mete la conexión. Leer una pizarra grande
+// no detiene a las demás: Salas.mu solo se toma un instante.
 func (ss *Salas) entrar(id string, c *Con) (*Sala, error) {
 	ss.mu.Lock()
-	defer ss.mu.Unlock()
 	s := ss.m[id]
 	if s == nil {
 		s = &Sala{id: id, paginas: map[string]*Pagina{}, cons: map[*Con]bool{}}
-		b, err := os.ReadFile(ss.ruta(id))
-		if err != nil && !errors.Is(err, os.ErrNotExist) {
-			return nil, err
-		}
-		if err == nil {
-			var d struct{ Paginas []*Pagina }
-			if err := json.Unmarshal(b, &d); err != nil {
-				return nil, err
-			}
-			for _, p := range d.Paginas {
-				p.Items = map[string]*Elem{}
-				for _, e := range p.Lista {
-					p.Items[e.ID] = e
-					s.bytes += int64(len(e.D))
-					s.elems++
-				}
-				p.Lista = nil
-				s.paginas[p.ID] = p
-			}
-		}
 		ss.m[id] = s
+	}
+	s.entrando++
+	ss.mu.Unlock()
+	defer func() {
+		ss.mu.Lock()
+		s.entrando--
+		if s.errCarga != nil && ss.m[id] == s {
+			delete(ss.m, id) // que el próximo intento vuelva a leer
+		}
+		ss.mu.Unlock()
+	}()
+	s.carga.Do(func() { s.errCarga = s.leer(ss.ruta(id)) })
+	if s.errCarga != nil {
+		return nil, s.errCarga
 	}
 	s.mu.Lock()
 	defer s.mu.Unlock()
@@ -141,6 +143,33 @@ func (ss *Salas) entrar(id string, c *Con) (*Sala, error) {
 	c.mandar(s.estado(c))
 	s.difundir(map[string]any{"t": "entra", "quien": persona(c)}, c)
 	return s, nil
+}
+
+func (s *Sala) leer(ruta string) error {
+	b, err := os.ReadFile(ruta)
+	if errors.Is(err, os.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	var d struct{ Paginas []*Pagina }
+	if err := json.Unmarshal(b, &d); err != nil {
+		return err
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	for _, p := range d.Paginas {
+		p.Items = make(map[string]*Elem, len(p.Lista))
+		for _, e := range p.Lista {
+			p.Items[e.ID] = e
+			s.bytes += int64(len(e.D))
+			s.elems++
+		}
+		p.Lista = nil
+		s.paginas[p.ID] = p
+	}
+	return nil
 }
 
 var errLlena = errors.New("llena")
@@ -168,6 +197,38 @@ func (s *Sala) listado() []*Pagina {
 	return ps
 }
 
+// enTexto da las páginas en JSON. Los elementos ya son JSON válido, así que se copian sin volver a interpretarlos,
+// y el resultado sirve para todos los que entren mientras nadie cambie nada. Con s.mu tomado.
+func (s *Sala) enTexto() []byte {
+	if s.texto != nil {
+		return s.texto
+	}
+	b := make([]byte, 0, s.bytes+int64(s.elems)*70+int64(len(s.paginas))*120+2)
+	b = append(b, '[')
+	for i, p := range s.listado() {
+		if i > 0 {
+			b = append(b, ',')
+		}
+		// Los id y los fondos solo tienen letras, números, - y _ (ver aplicar).
+		b = append(append(b, `{"id":"`...), p.ID...)
+		b = append(append(b, `","bg":"`...), p.BG...)
+		b = append(append(b, `","board":"`...), p.Board...)
+		b = strconv.AppendFloat(append(b, `","z":`...), p.Z, 'g', -1, 64)
+		b = append(b, `,"items":[`...)
+		for j, e := range p.Lista {
+			if j > 0 {
+				b = append(b, ',')
+			}
+			b = append(append(b, `{"id":"`...), e.ID...)
+			b = strconv.AppendFloat(append(b, `","z":`...), e.Z, 'g', -1, 64)
+			b = append(append(append(b, `,"d":`...), e.D...), '}')
+		}
+		b = append(b, "]}"...)
+	}
+	s.texto = append(b, ']')
+	return s.texto
+}
+
 func (s *Sala) estado(c *Con) []byte {
 	gente := []map[string]any{}
 	for o := range s.cons {
@@ -175,8 +236,18 @@ func (s *Sala) estado(c *Con) []byte {
 			gente = append(gente, persona(o))
 		}
 	}
-	b, _ := json.Marshal(map[string]any{"t": "estado", "k": c.K, "rol": c.Rol, "gente": gente, "paginas": s.listado()})
-	return b
+	b, _ := json.Marshal(map[string]any{"t": "estado", "k": c.K, "rol": c.Rol, "gente": gente})
+	return conPaginas(b, s.enTexto())
+}
+
+// conPaginas agrega "paginas" al final de un objeto JSON.
+func conPaginas(obj, paginas []byte) []byte {
+	out := make([]byte, 0, len(obj)+len(paginas)+12)
+	out = append(out, obj[:len(obj)-1]...)
+	if len(obj) > 2 {
+		out = append(out, ',')
+	}
+	return append(append(append(out, `"paginas":`...), paginas...), '}')
 }
 
 func (c *Con) mandar(b []byte) {
@@ -298,7 +369,7 @@ func (s *Sala) aplicar(o Op) bool {
 	default:
 		return false
 	}
-	s.sucio = true
+	s.sucio, s.texto = true, nil
 	return true
 }
 
@@ -346,13 +417,17 @@ func (ss *Salas) GuardarTodo() {
 			logf("No se pudo guardar la pizarra %s: %v", s.id, err)
 			continue
 		}
+		if !s.disco.TryLock() { // otra escritura en curso: se descarga en la próxima vuelta
+			continue
+		}
 		ss.mu.Lock()
 		s.mu.Lock()
-		if len(s.cons) == 0 && !s.sucio && ss.m[s.id] == s {
+		if len(s.cons) == 0 && s.entrando == 0 && !s.sucio && ss.m[s.id] == s {
 			delete(ss.m, s.id)
 		}
 		s.mu.Unlock()
 		ss.mu.Unlock()
+		s.disco.Unlock()
 	}
 }
 
@@ -367,25 +442,37 @@ func (ss *Salas) GuardarYa(id string) error {
 	return ss.guardar(s)
 }
 
+// guardar toma una copia al instante y escribe sin el candado de la sala: el disco nunca frena a quienes dibujan.
 func (ss *Salas) guardar(s *Sala) error {
+	s.disco.Lock()
+	defer s.disco.Unlock()
 	s.mu.Lock()
-	defer s.mu.Unlock()
 	if !s.sucio || s.borrada {
 		s.sucio = false
+		s.mu.Unlock()
 		return nil
 	}
-	b, err := json.Marshal(map[string]any{"paginas": s.listado()})
+	b, n := conPaginas([]byte("{}"), s.enTexto()), len(s.paginas)
+	s.sucio = false
+	s.mu.Unlock()
+
+	err := os.MkdirAll(ss.app.store.dirPizarra(s.id), 0o700)
+	if err == nil {
+		err = escribirAtomico(ss.ruta(s.id), b)
+	}
+	s.mu.Lock()
+	borrada := s.borrada
+	if err != nil && !borrada {
+		s.sucio = true
+	}
+	s.mu.Unlock()
+	if borrada { // la borraron mientras se escribía
+		os.RemoveAll(ss.app.store.dirPizarra(s.id))
+		return nil
+	}
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(ss.app.store.dirPizarra(s.id), 0o700); err != nil {
-		return err
-	}
-	if err := escribirAtomico(ss.ruta(s.id), b); err != nil {
-		return err
-	}
-	s.sucio = false
-	n := len(s.paginas)
 	ss.app.store.EditarPizarra(s.id, func(p *Pizarra) { p.Mod, p.Paginas, p.BytesDoc = nowMs(), n, int64(len(b)) })
 	return nil
 }
@@ -460,6 +547,7 @@ type mensaje struct {
 	Nombre string `json:"nombre"`
 	N      int64  `json:"n"`
 	Ops    []Op   `json:"ops"`
+	K      any    `json:"k"` // lo pone el servidor; de una página no se acepta
 }
 
 func (a *App) ws(w http.ResponseWriter, r *http.Request) {
@@ -566,7 +654,7 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 		fichas = min(200, fichas+now.Sub(ultima).Seconds()*60) - 1
 		ultima = now
 		var m mensaje
-		if json.Unmarshal(b, &m) != nil {
+		if !utf8.Valid(b) || json.Unmarshal(b, &m) != nil {
 			return
 		}
 		switch m.T {
@@ -586,12 +674,12 @@ func (a *App) ws(w http.ResponseWriter, r *http.Request) {
 				continue
 			}
 			// Se le agrega quién lo manda: {"k":7, …}
-			var raw map[string]json.RawMessage
-			if json.Unmarshal(b, &raw) != nil {
+			b = bytes.TrimSpace(b)
+			if m.K != nil || len(b) < 3 || b[0] != '{' {
 				continue
 			}
-			raw["k"], _ = json.Marshal(c.K)
-			out, _ := json.Marshal(raw)
+			out := strconv.AppendInt(append(make([]byte, 0, len(b)+16), `{"k":`...), c.K, 10)
+			out = append(append(out, ','), b[1:]...)
 			s.efimero(out, c)
 		}
 	}

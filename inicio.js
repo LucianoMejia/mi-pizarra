@@ -20,7 +20,7 @@ const menu = el('div', { id: 'inMenu', clase: 'pop' });
 document.body.append(pantalla, menu);
 
 /* ---------- Abrir y cerrar ---------- */
-const DETRAS = ['inicio', 'inMenu', 'nubePanel', 'toast', 'modalBg'];
+const DETRAS = ['inicio', 'inMenu', 'nubePanel', 'toast', 'modalBg', 'keysPanel', 'whatsNew'];
 function abrirInicio() {
   if (NUBE.enInicio) { pintar(); A.cargarTodo(); return; }
   M.commitEditor(); M.closePops(); M.closeHelp(); M.closeGraphPanel(); A.cerrarPanel(); M.autosave();
@@ -59,6 +59,29 @@ function local() {
   try { return JSON.parse(localStorage.getItem('mi-pizarra-autosave')).pages.map((p) => ({ ...M.mkPage(), bg: p.bg, board: M.BOARDS[p.board] ? p.board : 'white', items: Array.isArray(p.items) ? p.items : [] })); } catch (_) { return []; }
 }
 
+// Páginas de una pizarra guardada, sin entrar en ella, con sus imágenes incluidas.
+async function traer(p, clave, cuantas = Infinity) {
+  const { paginas } = await A.pedir('GET', `/api/pizarras/${p.id}/doc`, null, { clave }), bajadas = new Map();
+  const l = paginas.slice(0, cuantas).map((q) => ({ ...M.mkPage(), bg: M.BGS.some((b) => b[0] === q.bg) ? q.bg : 'grid', board: M.BOARDS[q.board] ? q.board : 'white', items: q.items.map((e) => A.limpio(e.d)).filter(Boolean) }));
+  for (const q of l) for (const it of q.items) if (it.t === 'image') {
+    if (!bajadas.has(it.src)) {
+      const b = await A.pedir('GET', `/api/pizarras/${p.id}/archivos/${it.src.slice(2)}`, null, { clave, blob: true });
+      bajadas.set(it.src, await new Promise((ok, mal) => { const f = new FileReader(); f.onload = () => ok(f.result); f.onerror = mal; f.readAsDataURL(b); }));
+    }
+    it.src = bajadas.get(it.src);
+  }
+  return l;
+}
+async function exportar(tipo, nombre, paginas) {
+  toast('Preparando «' + nombre + '»…');
+  try { const l = await paginas(); if (!l.length) { toast('Esta pizarra está vacía'); return; } await M.exportarOtra(tipo, l, nombre); } catch (e) { A.fallo(e); }
+}
+// Segundo paso del menú de una pizarra: en qué formato.
+const exportarComo = (nombre, paginas, n) => ['pdf', 'Exportar…', (r) => {
+  llenar([['pdf', n > 1 ? `PDF con las ${n} páginas` : 'PDF', () => { exportar('pdf', nombre, paginas); }], ['image', n > 1 ? 'Imagen PNG de la primera página' : 'Imagen PNG', () => { exportar('png', nombre, paginas); }], ['save', 'Archivo .pizarra, para abrirlo después', () => { exportar('pizarra', nombre, paginas); }]], r); return 'sigue';
+}];
+const paginasDe = (p, clave) => async () => (A.abierta && A.abierta.id === p.id && A.abierta.listo ? M.doc.pages : traer(p, clave));
+
 /* ---------- Miniaturas ---------- */
 const fotos = new Map(), pidiendo = new Set(), sinDoc = new Set(); // id → { v, url }
 function ponerFoto(id, v, url) { const a = fotos.get(id); if (a) URL.revokeObjectURL(a.url); fotos.set(id, { v, url }); pintar(); }
@@ -71,14 +94,10 @@ function pedirFoto(p, mia) {
       if (p.mini) { const b = await A.pedir('GET', `/api/pizarras/${p.id}/mini?v=${p.mini}`, null, { clave, blob: true }); ponerFoto(p.id, p.mini, URL.createObjectURL(b)); return; }
       // Todavía no tiene: se hace aquí con lo guardado y, si se puede, se deja lista para la próxima vez.
       sinDoc.add(p.id);
-      const { paginas } = await A.pedir('GET', `/api/pizarras/${p.id}/doc`, null, { clave }); if (!paginas.length) return;
-      const q = { ...M.mkPage(), bg: paginas[0].bg, board: M.BOARDS[paginas[0].board] ? paginas[0].board : 'white', items: paginas[0].items.map((e) => A.limpio(e.d)).filter(Boolean) }, urls = [];
-      if (!q.items.length) return;
-      for (const it of q.items) if (it.t === 'image') { const u = URL.createObjectURL(await A.pedir('GET', `/api/pizarras/${p.id}/archivos/${it.src.slice(2)}`, null, { clave, blob: true })); urls.push(u); it.src = u; }
+      const [q] = await traer(p, clave, 1); if (!q || !q.items.length) return;
       M.miniatura(q); if (q.items.some((i) => i.t === 'image' || i.t === 'math')) await new Promise((r) => setTimeout(r, 1500)); // que carguen imágenes y fórmulas
       const c = M.miniatura(q), b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.85)); ponerFoto(p.id, 0, URL.createObjectURL(b));
       if (mia || p.enlace === 'editar') A.mandarMini(p.id, clave, q);
-      setTimeout(() => urls.forEach((u) => URL.revokeObjectURL(u)), 5000);
     } catch (_) {} finally { pidiendo.delete(p.id); if (NUBE.enInicio) setTimeout(pintar, 50); }
   })();
 }
@@ -130,11 +149,11 @@ function deAqui(pags) {
   return tarjeta({
     id: 'aqui', nombre: 'Pizarra de este dispositivo', datos: [NUBE.conCuenta() ? 'Ábrela para guardarla en tu cuenta' : 'Guardada solo aquí', paginas(pags.length)].filter(Boolean).join(' · '), marca: '', dibujo: dibujar(pags),
     abrir: () => { if (A.abierta && A.soltar(true) === false) return; cerrarInicio(true); },
-    opciones: () => [['save', 'Guardar en mi cuenta', async () => { if (A.abierta && A.soltar(true) === false) return; cerrarInicio(true); await NUBE.guardarEnCuenta(false); }]]
+    opciones: () => [exportarComo('Mi Pizarra', async () => pags, pags.length), ['save', 'Guardar en mi cuenta', async () => { if (A.abierta && A.soltar(true) === false) return; cerrarInicio(true); await NUBE.guardarEnCuenta(false); }]]
   });
 }
 function suelta(N) { // la que está abierta por un enlace y no aparece en la lista
-  return tarjeta({ id: N.id, nombre: N.nombre || 'Pizarra compartida', datos: 'Abierta con un enlace', on: true, marca: 'Abierta', dibujo: N.listo ? dibujar(M.doc.pages) : null, abrir: () => cerrarInicio(true), opciones: () => [['open', 'Abrir', () => { cerrarInicio(true); }], ['share', 'Copiar enlace', () => { A.copiar(N); }]] });
+  return tarjeta({ id: N.id, nombre: N.nombre || 'Pizarra compartida', datos: 'Abierta con un enlace', on: true, marca: 'Abierta', dibujo: N.listo ? dibujar(M.doc.pages) : null, abrir: () => cerrarInicio(true), opciones: () => [['open', 'Abrir', () => { cerrarInicio(true); }], ['share', 'Copiar enlace', () => { A.copiar(N); }], exportarComo(N.nombre || 'Pizarra compartida', async () => M.doc.pages, M.doc.pages.length)] });
 }
 async function nueva(e) {
   if (!NUBE.conCuenta()) {
@@ -148,7 +167,7 @@ async function nueva(e) {
 function pintar() {
   if (!NUBE.enInicio || renombrando && cuerpo.querySelector('.in-nombre')) return;
   const yo = A.yo, con = NUBE.conCuenta(), l = con ? A.lista : null, pags = local(), hayLocal = pags.some((p) => p.items.length);
-  cuenta.replaceChildren(con
+  cuenta.replaceChildren(el('button', { clase: 'ib', title: 'Más opciones', 'aria-label': 'Más opciones', 'aria-haspopup': 'menu', icono: 'menu', onclick: (e) => abrirMenu(e.currentTarget, opcionesApp) }), con
     ? el('button', { clase: 'nv-av yo', title: 'Mi cuenta', 'aria-label': 'Mi cuenta', onclick: () => NUBE.abrirPanel('cuenta') }, A.inicial(yo ? yo.nombre : '·'))
     : boton('Entrar', () => NUBE.abrirPanel(), 'pri chico'));
   const total = l ? l.mias.length + l.compartidas.length : 0;
@@ -175,16 +194,19 @@ function pintar() {
 
 /* ---------- Opciones de cada pizarra ---------- */
 let ancla = null;
-function cerrarMenu(volver) { if (!menu.classList.contains('show')) return; menu.classList.remove('show'); if (volver && ancla && ancla.isConnected) ancla.focus(); ancla = null; }
+function cerrarMenu(volver) { menu.classList.remove('show'); if (volver && ancla && ancla.isConnected) ancla.focus(); ancla = null; }
 function ubicar(r) {
   const w = menu.offsetWidth, h = menu.offsetHeight;
   menu.style.left = Math.max(8, Math.min(r.right - w, innerWidth - w - 8)) + 'px';
   menu.style.top = Math.max(8, r.bottom + 6 + h > innerHeight - 8 ? r.top - h - 6 : r.bottom + 6) + 'px';
 }
 function abrirMenu(b, opciones) {
-  if (ancla === b) { cerrarMenu(true); return; }
+  if (ancla === b && menu.classList.contains('show')) { cerrarMenu(true); return; }
   const r = b.getBoundingClientRect(); ancla = b;
-  menu.replaceChildren(...opciones().map((o) => { const x = el('button', { clase: 'item' + (o[3] ? ' danger' : ''), onclick: () => { if (o[2](r) !== 'sigue') cerrarMenu(); } }, el('span', {}, o[1])); x.insertAdjacentHTML('afterbegin', ico(o[0])); return x; }));
+  llenar(opciones(), r);
+}
+function llenar(lista, r) {
+  menu.replaceChildren(...lista.map((o) => { const x = el('button', { clase: 'item' + (o[3] ? ' danger' : ''), onclick: () => { if (o[2](r) !== 'sigue') cerrarMenu(); } }, el('span', {}, o[1])); x.insertAdjacentHTML('afterbegin', ico(o[0])); return x; }));
   ubicar(r); menu.classList.add('show'); menu.querySelector('button').focus({ preventScroll: true });
 }
 addEventListener('pointerdown', (e) => { if (menu.classList.contains('show') && !menu.contains(e.target) && !(ancla && ancla.contains(e.target))) cerrarMenu(); }, true);
@@ -197,13 +219,25 @@ const opcionesMia = (p) => [
   ['pencil', 'Cambiar nombre', () => { renombrando = p.id; cerrarMenu(); pintar(); }],
   ['users', 'Compartir…', (r) => { verCompartir(p, r); return 'sigue'; }],
   ['copy', 'Duplicar', () => { copiarPizarra(p, ''); }],
+  exportarComo(p.nombre, paginasDe(p, ''), p.paginas),
   ['trash', 'Borrar', () => { if (confirm(`¿Borrar «${p.nombre}»? Se borra para todos y no se puede recuperar.`)) { if (A.abierta && A.abierta.id === p.id) A.soltar(true, true); intentar(() => A.pedir('DELETE', '/api/pizarras/' + p.id), 'Pizarra borrada'); } }, true]
 ];
 const opcionesAjena = (p) => [
   ['open', 'Abrir', () => entrar(p, false)],
   ['copy', 'Guardar una copia', () => { copiarPizarra(p, p.clave); }],
   ['share', 'Copiar enlace', () => { A.copiar(p); }],
+  exportarComo(p.nombre, paginasDe(p, p.clave), p.paginas),
   ['x2', 'Quitar de mi lista', () => { intentar(() => A.pedir('DELETE', '/api/compartidas/' + p.id)); }, true]
+];
+const opcionesApp = () => [
+  ['open', 'Abrir archivo .pizarra…', () => { M.openFile(); }],
+  ['pdf', 'Abrir PDF como pizarra nueva…', () => { M.abrirPDF(); }],
+  ['sparkle', 'Novedades', () => { M.openHistory(); }],
+  ['help', 'Atajos de teclado', () => { M.showHelp(); }],
+  ['share', 'Recomendar Mi Pizarra', () => { M.shareApp(); }],
+  ...(M.isStandalone() ? [] : [['install', 'Instalar Mi Pizarra como app', () => { M.installApp(); }]]),
+  ['user', NUBE.conCuenta() ? 'Mi cuenta' : 'Entrar o crear cuenta', () => { NUBE.abrirPanel(NUBE.conCuenta() ? 'cuenta' : 'inicio'); }],
+  ['info', 'Acerca de Mi Pizarra', () => { M.openAbout(); }]
 ];
 function verCompartir(p, r) {
   const seg = el('div', { clase: 'seg nv-seg', role: 'group', 'aria-label': 'Quién puede entrar' });

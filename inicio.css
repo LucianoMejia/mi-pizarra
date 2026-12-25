@@ -1,7 +1,7 @@
 /* Mi Pizarra — pantalla de inicio (inicio.js). */
 #inicio{ position:fixed; inset:0; z-index:35; display:flex; flex-direction:column; background:var(--paper); animation:in-abre 220ms var(--ease-out); }
 @keyframes in-abre{ from{ opacity:0; } }
-body.en-inicio #nubePanel{ z-index:45; } body.en-inicio .wn{ z-index:44; } body.en-inicio #aiFab{ visibility:hidden; }
+body.en-inicio :is(#nubePanel, #keysPanel){ z-index:45; } body.en-inicio .wn{ z-index:44; } body.en-inicio #aiFab{ visibility:hidden; }
 #inMenu{ position:fixed; z-index:46; }
 #btnInicio{ display:none; }
 #pagebar #btnInicio{ color:var(--accent-text); }
@@ -15,7 +15,7 @@ body.en-inicio #nubePanel{ z-index:45; } body.en-inicio .wn{ z-index:44; } body.
 .in-buscar .i{ position:absolute; left:12px; top:0; bottom:0; display:grid; place-items:center; color:var(--ink-faint); pointer-events:none; }
 .in-buscar svg{ width:17px; height:17px; }
 .in-buscar .nv-in{ height:40px; padding-left:37px; border-radius:980px; }
-.in-cuenta{ grid-column:3; justify-self:end; }
+.in-cuenta{ grid-column:3; justify-self:end; display:flex; align-items:center; gap:8px; }
 .in-cuenta .nv-av{ width:36px; height:36px; font-size:15px; }
 
 .in-cuerpo{ flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:14px 28px calc(40px + env(safe-area-inset-bottom,0px)); }

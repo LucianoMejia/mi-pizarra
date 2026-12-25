@@ -16,6 +16,7 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -429,5 +430,71 @@ func TestExternos(t *testing.T) {
 	}
 	if c, _ := s.pedir("GET", "/api/yo", sesion, nil); c != 401 {
 		t.Fatal(c)
+	}
+}
+
+// Una pizarra con miles de trazos: entrar, guardar y leer deben dar exactamente lo mismo, también con varias personas a la vez.
+func TestPizarraGrande(t *testing.T) {
+	dir := t.TempDir()
+	s := nuevo(t, dir, nil)
+	ana := s.cuenta("ana")
+	_, p := s.pedir("POST", "/api/pizarras", ana, J{})
+	id := p["id"].(string)
+	c := s.conectar(id, ana, "")
+	c.esperar("estado")
+	c.enviar(J{"t": "ops", "n": 1, "ops": []J{{"o": "p", "p": "pag1", "z": 1.5, "bg": "grid", "board": "white"}}})
+	c.esperar("ok")
+	for k := 0; k < 8; k++ {
+		ops := []J{}
+		for i := 0; i < 250; i++ {
+			ops = append(ops, J{"o": "i", "p": "pag1", "i": fmt.Sprintf("e%d", k*250+i), "z": float64(k*250+i) + 0.25, "d": J{"t": "text", "s": "ñ <b> \" \\ 😀 " + strings.Repeat("x", 40), "x": i, "y": k, "size": 20}})
+		}
+		c.enviar(J{"t": "ops", "n": k + 2, "ops": ops})
+	}
+	for k := 0; k < 8; k++ {
+		c.esperar("ok")
+	}
+	var wg sync.WaitGroup
+	for i := 0; i < 6; i++ { // entrar mientras se guarda
+		wg.Add(2)
+		go func() { defer wg.Done(); s.app.Guardar() }()
+		go func() {
+			defer wg.Done()
+			s.app.salas.GuardarYa(id)
+		}()
+	}
+	e := s.conectar(id, ana, "").esperar("estado")
+	wg.Wait()
+	l := e["paginas"].([]any)[0].(J)["items"].([]any)
+	if len(l) != 2000 || l[1999].(J)["id"] != "e1999" || l[1999].(J)["z"] != 1999.25 || !strings.HasPrefix(l[7].(J)["d"].(J)["s"].(string), "ñ <b> \" \\ 😀") {
+		t.Fatal("no llegó igual", len(l), l[7])
+	}
+	s.app.Guardar()
+	otro := nuevo(t, dir, nil)
+	e2 := otro.conectar(id, ana, "").esperar("estado")
+	if fmt.Sprint(e2["paginas"]) != fmt.Sprint(e["paginas"]) {
+		t.Fatal("al reiniciar no quedó igual")
+	}
+	// Nadie puede hacerse pasar por otro en los mensajes que solo se reenvían.
+	d := s.conectar(id, ana, "")
+	d.esperar("estado")
+	c.enviar(J{"t": "cur", "k": 99, "p": "pag1", "x": 1, "y": 1})
+	c.enviar(J{"t": "cur", "p": "pag1", "x": 2, "y": 2})
+	if m := d.esperar("cur"); m["x"] != 2.0 || m["k"] != 1.0 {
+		t.Fatal("cursor", m)
+	}
+}
+
+func BenchmarkEntrar(b *testing.B) {
+	s := &Sala{paginas: map[string]*Pagina{}, cons: map[*Con]bool{}}
+	s.aplicar(Op{O: "p", P: "p", BG: "grid", Board: "white"})
+	d := json.RawMessage(`{"t":"stroke","pts":[` + strings.Repeat("[123.4,567.8,0.5],", 45) + `[1,2,0.5]]}`)
+	for i := range 5000 {
+		s.aplicar(Op{O: "i", P: "p", I: fmt.Sprint("e", i), Z: float64(i), D: d})
+	}
+	c := &Con{}
+	for b.Loop() {
+		s.texto = nil
+		s.estado(c)
 	}
 }

@@ -183,6 +183,12 @@ function cable(it) {
   return d;
 }
 
+// Orden y contenido tal como viajan: con esto se sabe si un elemento cambió. Sale de su ficha, así que revisar miles es rápido.
+function sello(it) {
+  if (it.t === 'image') { const d = cable(it); return d && JSON.stringify([it.z, d]); }
+  const f = M.ficha(it); return (f.sello ||= `[${it.z},${f.datos}]`);
+}
+
 /* Orden: z crece a lo largo de la lista. Solo se renumera lo que se movió. */
 const antes = (a, b) => a.z < b.z || (a.z === b.z && a.id < b.id);
 function ordenar(l) {
@@ -229,9 +235,8 @@ function comparar() {
     const vistos = new Set();
     for (const it of p.items) {
       vistos.add(it.id);
-      const d = cable(it); if (!d) continue;
-      const j = JSON.stringify([it.z, d]);
-      if (s.m.get(it.id) !== j) { s.m.set(it.id, j); ops.push({ o: 'i', p: p.id, i: it.id, z: it.z, d }); }
+      const j = sello(it); if (!j) continue;
+      if (s.m.get(it.id) !== j) { s.m.set(it.id, j); ops.push({ o: 'i', p: p.id, i: it.id, z: it.z, d: cable(it) }); }
     }
     for (const id of s.m.keys()) if (!vistos.has(id)) { s.m.delete(id); ops.push({ o: 'x', p: p.id, i: id, z: 0 }); }
   }
@@ -305,14 +310,15 @@ function aplicar(o, ajeno = true) {
     else { M.cur = doc.pages.indexOf(aqui); M.updatePageUI(); }
     return;
   }
-  const s = sombra.get(p.id), i = p.items.findIndex((x) => x.id === o.i), viejo = p.items[i];
+  const s = sombra.get(p.id), l = p.items; let i = l.length - 1; while (i >= 0 && l[i].id !== o.i) i--;
+  const viejo = l[i];
   const nuevo = o.o === 'i' ? limpio(o.d) : null;
   if (viejo) p.items.splice(i, 1);
   if (nuevo) {
     nuevo.id = o.i; nuevo.z = o.z;
     let k = p.items.length; while (k && antes(nuevo, p.items[k - 1])) k--;
     p.items.splice(k, 0, nuevo);
-    s.m.set(o.i, JSON.stringify([o.z, cable(nuevo)]));
+    s.m.set(o.i, sello(nuevo));
   } else s.m.delete(o.i);
   if (viejo && M.S.sel.includes(viejo)) M.S.sel = nuevo ? M.S.sel.map((x) => (x === viejo ? nuevo : x)) : M.S.sel.filter((x) => x !== viejo);
   if (ajeno) anotarAjeno(p, o.i, nuevo);
@@ -327,7 +333,7 @@ function construir(paginas) { // documento desde lo que manda el servidor (o la 
       const it = limpio(e.d);
       // Lo que no se entienda no se muestra, pero tampoco se borra del servidor.
       if (!it) { continue; }
-      it.id = e.id; it.z = e.z; p.items.push(it); s.m.set(e.id, JSON.stringify([e.z, cable(it)]));
+      it.id = e.id; it.z = e.z; p.items.push(it); s.m.set(e.id, sello(it));
     }
     return p;
   });
@@ -449,7 +455,7 @@ let ultCur = '', apunto = null, vivaMia = null, nViva = 0;
 const red = (n) => Math.round(n * 10) / 10;
 setInterval(() => {
   if (!N || !N.listo) return;
-  if (editable() && (sucio || (gente.size && M.act && MUTAN.includes(M.act.type)))) comparar();
+  if (editable() && (sucio || (gente.size && M.act && MUTAN.includes(M.act.type))) && !(M.act && cola.length > 4)) comparar(); // si la red va atrasada, el gesto en curso se junta en menos envíos
   if (espera.length) vaciarEspera();
   if (!vivo || !gente.size) return;
   const p = M.P();
@@ -523,7 +529,10 @@ for (const t of ['pointerdown', 'wheel']) $('#ov').addEventListener(t, dejarDeSe
 /* ---------- Abrir, guardar y soltar ---------- */
 function reiniciar() { sombra = new Map(); cola = []; pend = new Map(); espera = []; sucio = false; refs.clear(); imagenes.clear(); gente.clear(); vivas.clear(); NUBE.vivas = 0; vivo = false; reintento = 0; avisoLleno = false; vivaMia = null; ultCur = ''; faltaMini = false; apunto = null; seguido = 0; pildora.hidden = true; }
 function ponerHash() { const h = N && !NUBE.enInicio ? '#p=' + N.id + (N.rol !== 'dueno' && N.clave ? '.' + N.clave : '') : ''; if (location.hash !== h) history.replaceState(history.state, '', location.pathname + location.search + h); }
-let tG = 0; const tGuardar = () => { clearTimeout(tG); tG = setTimeout(() => NUBE.activa && NUBE.guardar(), 1200); };
+// La copia de este dispositivo: con mucho dibujado cuesta más, así que se hace menos seguido (y siempre al salir).
+let tG = 0, costoCopia = 0;
+const tGuardar = () => { if (!tG) tG = setTimeout(() => { if (NUBE.activa && M.act) { tG = 0; tGuardar(); return; } tG = 0; if (NUBE.activa) NUBE.guardar(); }, clamp(costoCopia * (vivo ? 150 : 30), 1200, vivo ? 20000 : 5000)); };
+NUBE.guardarLuego = tGuardar;
 
 // Miniatura para el inicio: se rehace un rato después de escribir, o al salir de la pizarra.
 let tMini = 0, faltaMini = false;
@@ -571,7 +580,7 @@ function soltar(volver = true, forzado = false) {
     M.commitEditor(); if (N.listo) comparar();
     if (cola.length && !vivo && !confirm('Hay cambios que todavía no se han guardado porque no hay conexión. Si sales ahora se perderán. ¿Salir?')) return false;
   }
-  subirMini(); const w = ws, quedan = cola.length; ws = null; clearTimeout(tReintento); clearTimeout(tG);
+  subirMini(); const w = ws, quedan = cola.length; ws = null; clearTimeout(tReintento); clearTimeout(tG); tG = 0;
   if (w) { w.onclose = null; w.onmessage = null; if (quedan && w.readyState === 1) setTimeout(() => w.close(), 4000); else w.close(); }
   N = null; NUBE.activa = false; reiniciar(); aplicarRol(); poner(K_NUBE, null); ponerHash();
   M.doc = { pages: [M.mkPage()] }; M.cur = 0; M.nombre(''); M.FP.items = [];
@@ -584,9 +593,14 @@ NUBE.guardar = () => {
   if (!N || !N.listo) return;
   if (sucio) comparar();
   const vistas = {}; for (const p of M.doc.pages) if (p.view) vistas[p.id] = p.view;
-  const paginas = M.doc.pages.map((p) => ({ id: p.id, z: p.z, bg: p.bg, board: p.board, items: p.items.map((it) => ({ id: it.id, z: it.z, d: cable(it) })).filter((e) => e.d) }));
-  if (!poner(K_NUBE, { id: N.id, clave: N.clave, nombre: N.nombre, rol: N.rol, pagina: M.P().id, sig, cola, vistas, paginas })) {
-    poner(K_NUBE, { id: N.id, clave: N.clave, nombre: N.nombre, rol: N.rol, pagina: M.P().id, sig }); // no cabe la copia: al menos recuerda cuál era
+  const t = performance.now(), datos = { id: N.id, clave: N.clave, nombre: N.nombre, rol: N.rol, pagina: M.P().id, sig };
+  const deItem = (it) => { const d = it.t === 'image' ? (cable(it) && JSON.stringify(cable(it))) : M.ficha(it).datos; return d && `{"id":${JSON.stringify(it.id)},"z":${it.z},"d":${d}}`; };
+  const paginas = M.doc.pages.map((p) => JSON.stringify({ id: p.id, z: p.z, bg: p.bg, board: p.board }).slice(0, -1) + ',"items":[' + p.items.map(deItem).filter(Boolean).join() + ']}');
+  const texto = JSON.stringify({ ...datos, cola, vistas }).slice(0, -1) + ',"paginas":[' + paginas.join() + ']}';
+  let cupo = texto.length < 5.2e6; if (cupo) try { localStorage.setItem(K_NUBE, texto); } catch (_) { cupo = false; }
+  costoCopia = performance.now() - t;
+  if (!cupo) {
+    poner(K_NUBE, datos); // no cabe la copia: al menos recuerda cuál era
   }
 };
 addEventListener('pagehide', () => NUBE.guardar());
@@ -627,11 +641,13 @@ async function guardarSola() {
 }
 setInterval(guardarSola, 1200);
 
-async function nuevaEnCuenta() {
+async function nuevaEnCuenta(nombre) {
   try {
-    const f = await pedir('POST', '/api/pizarras', { nombre: SIN_NOMBRE });
+    const f = await pedir('POST', '/api/pizarras', { nombre: typeof nombre === 'string' ? nombre : SIN_NOMBRE });
     abrir(f.id); if (N && N.id === f.id) { N.rol = 'dueno'; cerrarPanel(); toast('Pizarra nueva: se guarda sola'); }
-  } catch (e) { fallo(e); }
+    if (typeof nombre === 'string') for (let i = 0; i < 80 && N && N.id === f.id && !N.listo; i++) await new Promise((r) => setTimeout(r, 100)); // lista para recibir páginas
+    return !!N && N.id === f.id && N.listo;
+  } catch (e) { fallo(e); return false; }
 }
 
 /* ---------- Interfaz ---------- */
