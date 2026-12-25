@@ -278,6 +278,62 @@ func TestImagenes(t *testing.T) {
 	}
 }
 
+func TestCopiarYMiniatura(t *testing.T) {
+	s := nuevo(t, t.TempDir(), nil)
+	ana, beto := s.cuenta("ana"), s.cuenta("beto")
+	_, p := s.pedir("POST", "/api/pizarras", ana, J{"nombre": "Clase"})
+	id, clave := p["id"].(string), p["clave"].(string)
+	c := s.conectar(id, ana, "")
+	c.esperar("estado")
+	c.enviar(J{"t": "ops", "n": 1, "ops": []J{{"o": "p", "p": "pag1", "z": 1, "bg": "grid", "board": "white"}, {"o": "i", "p": "pag1", "i": "e1", "z": 1, "d": J{"t": "text", "s": "hola"}}}})
+	c.esperar("ok")
+
+	jpg := append([]byte("\xff\xd8\xff\xe0"), make([]byte, 200)...)
+	mini := "/api/pizarras/" + id + "/mini"
+	if c, _ := s.pedir("PUT", mini, beto, jpg); c != 404 {
+		t.Fatal("otra cuenta cambió la miniatura", c)
+	}
+	if c, _ := s.pedir("PUT", mini, ana, []byte("<script>")); c != 400 {
+		t.Fatal("aceptó algo que no es imagen", c)
+	}
+	if c, _ := s.pedir("PUT", mini, ana, append(jpg, make([]byte, maxMini)...)); c != 400 {
+		t.Fatal("aceptó una miniatura enorme", c)
+	}
+	if c, _ := s.pedir("PUT", mini, ana, jpg); c != 200 {
+		t.Fatal(c)
+	}
+	if c, _ := s.pedir("GET", mini, beto, nil, "X-Clave", clave); c != 404 {
+		t.Fatal("miniatura privada a la vista", c)
+	}
+
+	if c, _ := s.pedir("GET", "/api/pizarras/"+id+"/doc", beto, nil, "X-Clave", clave); c != 404 {
+		t.Fatal("contenido privado a la vista", c)
+	}
+	if c, d := s.pedir("GET", "/api/pizarras/"+id+"/doc", ana, nil); c != 200 || len(d["paginas"].([]any)) != 1 {
+		t.Fatal("el contenido no incluye lo recién escrito", c, d)
+	}
+
+	if c, _ := s.pedir("POST", "/api/pizarras/"+id+"/copiar", beto, nil, "X-Clave", clave); c != 404 {
+		t.Fatal("copió una pizarra privada", c)
+	}
+	s.pedir("PATCH", "/api/pizarras/"+id, ana, J{"enlace": "ver"})
+	if c, _ := s.pedir("PUT", mini, "", jpg, "X-Clave", clave); c != 404 {
+		t.Fatal("quien solo mira cambió la miniatura", c)
+	}
+	cod, k := s.pedir("POST", "/api/pizarras/"+id+"/copiar", beto, nil, "X-Clave", clave)
+	if cod != 201 || k["nombre"] != "Clase (copia)" || k["enlace"] != "" || k["clave"] == clave || k["mini"].(float64) == 0 {
+		t.Fatal(cod, k)
+	}
+	if c, _ := s.pedir("GET", "/api/pizarras/"+k["id"].(string)+"/mini", beto, nil); c != 200 {
+		t.Fatal(c)
+	}
+	e := s.conectar(k["id"].(string), beto, "").esperar("estado")
+	b, _ := json.Marshal(e["paginas"])
+	if !strings.Contains(string(b), "hola") {
+		t.Fatal("la copia salió vacía", string(b))
+	}
+}
+
 func TestExternos(t *testing.T) {
 	key, _ := rsa.GenerateKey(rand.Reader, 2048)
 	otra, _ := rsa.GenerateKey(rand.Reader, 2048)
@@ -294,13 +350,20 @@ func TestExternos(t *testing.T) {
 			writeJSON(w, 200, J{"access_token": "at"})
 		case "/yo":
 			writeJSON(w, 200, J{"id": "77", "name": "Jose F"})
+		case "/yo-github":
+			if r.Header.Get("Authorization") != "Bearer at" {
+				w.WriteHeader(401)
+				return
+			}
+			writeJSON(w, 200, J{"id": 88, "login": "joseg", "name": nil})
 		}
 	}))
 	defer falso.Close()
-	googleClaves, facebookYo = falso.URL+"/certs", falso.URL+"/yo"
+	googleClaves, facebookYo, githubYo = falso.URL+"/certs", falso.URL+"/yo", falso.URL+"/yo-github"
 	s := nuevo(t, t.TempDir(), map[string]Proveedor{
 		"google":   {ID: "google", Nombre: "Google", Cliente: "cli", Modo: "id_token"},
 		"facebook": {ID: "facebook", Nombre: "Facebook", Cliente: "fb", Secreto: "sec", Modo: "code", Token: falso.URL + "/token"},
+		"github":   {ID: "github", Nombre: "GitHub", Cliente: "gh", Secreto: "sec", Modo: "code", Token: falso.URL + "/token"},
 	})
 	if _, j := s.pedir("GET", "/api/config", "", nil); strings.Contains(fmt.Sprint(j), "sec") && strings.Contains(fmt.Sprint(j), "secreto") {
 		t.Fatal("se publica el secreto", j)
@@ -349,6 +412,9 @@ func TestExternos(t *testing.T) {
 	}
 	if c, j := s.pedir("POST", "/api/auth/externo", "", fb); c != 200 || j["yo"].(J)["id"] != yo {
 		t.Fatal(c, j)
+	}
+	if c, j := s.pedir("POST", "/api/auth/externo", "", J{"proveedor": "github", "code": "cod", "redirect": origen + "/mi-pizarra/"}); c != 200 || j["yo"].(J)["nombre"] != "joseg" || j["yo"].(J)["id"] == yo {
+		t.Fatal("entrar con GitHub", c, j)
 	}
 	fb["redirect"] = "https://malo.example/"
 	if c, _ := s.pedir("POST", "/api/auth/externo", "", fb); c != 401 {

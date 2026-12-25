@@ -15,6 +15,7 @@ import (
 const (
 	maxPizarras = 300
 	maxImagen   = 12 << 20
+	maxMini     = 80 << 10
 )
 
 const (
@@ -35,7 +36,7 @@ func acceso(p Pizarra, uid int64, clave string) string {
 }
 
 func (a *App) ficha(p Pizarra, dueno bool) map[string]any {
-	m := map[string]any{"id": p.ID, "nombre": p.Nombre, "creado": p.Creado, "mod": p.Mod, "paginas": p.Paginas, "enlace": p.Enlace, "clave": p.Clave, "gente": a.salas.Gente(p.ID)}
+	m := map[string]any{"id": p.ID, "nombre": p.Nombre, "creado": p.Creado, "mod": p.Mod, "paginas": p.Paginas, "enlace": p.Enlace, "clave": p.Clave, "mini": p.Mini, "gente": a.salas.Gente(p.ID)}
 	if !dueno {
 		delete(m, "creado")
 	}
@@ -85,6 +86,10 @@ func (a *App) rutasPizarras(mux *http.ServeMux) {
 		a.store.Olvidar(u.ID, r.PathValue("id"))
 		writeJSON(w, 200, map[string]bool{"ok": true})
 	}))
+	mux.HandleFunc("POST /api/pizarras/{id}/copiar", a.auth(a.copiarPizarra))
+	mux.HandleFunc("GET /api/pizarras/{id}/doc", a.verDoc)
+	mux.HandleFunc("PUT /api/pizarras/{id}/mini", a.subirMini)
+	mux.HandleFunc("GET /api/pizarras/{id}/mini", a.bajarMini)
 	mux.HandleFunc("PUT /api/pizarras/{id}/archivos/{hash}", a.subirImagen)
 	mux.HandleFunc("GET /api/pizarras/{id}/archivos/{hash}", a.bajarImagen)
 }
@@ -133,6 +138,114 @@ func (a *App) editarPizarra(w http.ResponseWriter, r *http.Request, u User) {
 	}
 	a.salas.Permisos(p)
 	writeJSON(w, 200, a.ficha(p, true))
+}
+
+// copiarPizarra deja en la cuenta una copia propia, con sus imágenes. Sirve también para las compartidas.
+func (a *App) copiarPizarra(w http.ResponseWriter, r *http.Request, u User) {
+	p, ok := a.store.Pizarra(r.PathValue("id"))
+	if !ok || acceso(p, u.ID, r.Header.Get("X-Clave")) == "" {
+		jsonErr(w, 404, "Esa pizarra no existe.")
+		return
+	}
+	if err := a.salas.GuardarYa(p.ID); err != nil {
+		logf("No se pudo guardar la pizarra %s antes de copiarla: %v", p.ID, err)
+		jsonErr(w, 500, "No se pudo copiar la pizarra.")
+		return
+	}
+	p, _ = a.store.Pizarra(p.ID)
+	suyo, total := a.store.Uso(u.ID)
+	if n := p.BytesDoc + p.BytesImg; suyo+n > int64(a.cfg.MaxUsuarioMB)<<20 || total+n > int64(a.cfg.MaxTotalMB)<<20 {
+		jsonErr(w, 507, "No queda espacio en tu cuenta para la copia.")
+		return
+	}
+	n, err := a.store.CrearPizarra(u.ID, limpiar(p.Nombre, 72)+" (copia)", maxPizarras)
+	if err != nil {
+		jsonErr(w, 409, "Llegaste al máximo de pizarras. Borra alguna que no uses.")
+		return
+	}
+	if _, err := os.Stat(a.store.dirPizarra(p.ID)); err == nil {
+		if err := os.CopyFS(a.store.dirPizarra(n.ID), os.DirFS(a.store.dirPizarra(p.ID))); err != nil {
+			logf("No se pudo copiar la pizarra %s: %v", p.ID, err)
+			a.store.BorrarPizarra(n.ID)
+			os.RemoveAll(a.store.dirPizarra(n.ID))
+			jsonErr(w, 500, "No se pudo copiar la pizarra.")
+			return
+		}
+	}
+	n, _ = a.store.EditarPizarra(n.ID, func(x *Pizarra) {
+		x.Paginas, x.BytesDoc, x.BytesImg, x.Mini = p.Paginas, p.BytesDoc, p.BytesImg, p.Mini
+	})
+	writeJSON(w, 201, a.ficha(n, true))
+}
+
+/* ---------- miniatura para el inicio ---------- */
+
+func (a *App) rolEn(r *http.Request) (Pizarra, string) {
+	p, ok := a.store.Pizarra(r.PathValue("id"))
+	if !ok {
+		return p, ""
+	}
+	u, _ := a.quien(r)
+	return p, acceso(p, u.ID, r.Header.Get("X-Clave"))
+}
+
+// verDoc entrega el contenido sin entrar a la pizarra: el inicio lo usa para hacer las miniaturas que falten.
+func (a *App) verDoc(w http.ResponseWriter, r *http.Request) {
+	p, rol := a.rolEn(r)
+	if rol == "" {
+		jsonErr(w, 404, "No encontrado.")
+		return
+	}
+	if err := a.salas.GuardarYa(p.ID); err != nil {
+		logf("No se pudo guardar la pizarra %s: %v", p.ID, err)
+	}
+	b, err := os.ReadFile(a.salas.ruta(p.ID))
+	if err != nil {
+		b = []byte(`{"paginas":[]}`)
+	}
+	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.Header().Set("Cache-Control", "no-store")
+	w.Write(b)
+}
+
+func (a *App) subirMini(w http.ResponseWriter, r *http.Request) {
+	p, rol := a.rolEn(r)
+	if rol == "" || rol == rolVer {
+		jsonErr(w, 404, "No encontrado.")
+		return
+	}
+	if !a.limiter.Sumar("mini:"+a.ip(r), 1500, time.Hour) {
+		jsonErr(w, 429, muchos)
+		return
+	}
+	b, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxMini))
+	if err != nil || tipoImagen(b) == "" {
+		jsonErr(w, 400, "Imagen inválida.")
+		return
+	}
+	dir := a.store.dirPizarra(p.ID)
+	if err = os.MkdirAll(dir, 0o700); err == nil {
+		err = escribirAtomico(filepath.Join(dir, "mini"), b)
+	}
+	if err != nil {
+		logf("No se pudo guardar una miniatura: %v", err)
+		jsonErr(w, 500, "No se pudo guardar la imagen.")
+		return
+	}
+	t := nowMs()
+	if _, ok := a.store.EditarPizarra(p.ID, func(x *Pizarra) { x.Mini = t }); !ok {
+		os.RemoveAll(dir) // la borraron mientras subía
+	}
+	writeJSON(w, 200, map[string]int64{"mini": t})
+}
+
+func (a *App) bajarMini(w http.ResponseWriter, r *http.Request) {
+	p, rol := a.rolEn(r)
+	if rol == "" {
+		jsonErr(w, 404, "No encontrado.")
+		return
+	}
+	servirImagen(w, r, filepath.Join(a.store.dirPizarra(p.ID), "mini"))
 }
 
 /* ---------- imágenes ---------- */
@@ -213,6 +326,11 @@ func (a *App) bajarImagen(w http.ResponseWriter, r *http.Request) {
 	if !ok {
 		return
 	}
+	servirImagen(w, r, path)
+}
+
+// Las direcciones cambian cuando cambia la imagen (hash o ?v=), así que el navegador puede guardarla siempre.
+func servirImagen(w http.ResponseWriter, r *http.Request, path string) {
 	b, err := os.ReadFile(path)
 	if err != nil {
 		jsonErr(w, 404, "No encontrado.")

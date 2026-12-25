@@ -153,7 +153,7 @@ Otros atajos: Ctrl+Z / Ctrl+Y, Supr, Ctrl+C / V / D, Ctrl+A, AvPág / RePág, Ct
 
 ## Cuentas, compartir y trabajar en vivo
 
-Se puede usar sin cuenta, como siempre. Con cuenta (Google, o usuario y contraseña; Facebook, Microsoft y GitHub cuando se configuren) las pizarras se guardan solas y se abren desde cualquier dispositivo. En **Compartir** se elige si los demás solo ven o también escriben; quien recibe el enlace no necesita cuenta. Todos ven los trazos y cursores de los demás al momento (una flecha en el borde avisa de quien está fuera de la vista, y tocar su círculo sigue su pantalla), lo hecho sin conexión se envía al volver y Deshacer solo quita lo propio.
+Se puede usar sin cuenta, como siempre. Con cuenta (Google, o usuario y contraseña; Facebook, Microsoft y GitHub cuando se configuren) las pizarras se guardan solas y se abren desde cualquier dispositivo. Con cuenta, la app abre en el **inicio**: todas las pizarras con miniatura, para crear, buscar, ordenar, cambiar el nombre, duplicar, compartir o borrar. En **Compartir** se elige si los demás solo ven o también escriben; quien recibe el enlace no necesita cuenta. Todos ven los trazos y cursores de los demás al momento (una flecha en el borde avisa de quien está fuera de la vista, y tocar su círculo sigue su pantalla), lo hecho sin conexión se envía al volver y Deshacer solo quita lo propio.
 
 El servidor está en `servidor/` (Go) y corre como la app `pizarra` de [Mis servicios](https://github.com/LucianoMejia/mis-servicios). Cada push a `main` que lo cambie publica una Release y Mis servicios la baja sola. Las claves de los proveedores van en el panel, en `apps/pizarra/.env` (ver `servidor/.env.example`), nunca aquí. Pruebas: `cd servidor && go test ./...` y `node tests/asistente.test.js`.
 
@@ -182,6 +182,7 @@ Hecho por **José Luciano Mejía Arias** · [Instagram](https://instagram.com/lu
 - `script.js` — lienzo, herramientas, reconocimiento de figuras, exportación y API `window.MiPizarra` para el asistente
 - `asistente.js` — botón y chat del asistente · `red-neuronal.js` — la red y el intérprete de descripciones ([guía](RED-NEURONAL.md))
 - `matematicas.js` — álgebra y cálculo exactos · `ejercicios.js` — saca el ejercicio del mensaje y arma el procedimiento
+- `inicio.js`, `inicio.css` — pantalla de inicio con todas las pizarras
 - `nube.js`, `nube.css` — cuentas, compartir y trabajo en vivo · `servidor/` — su servidor · `tests/` — pruebas del Asistente
 - `modelo/intenciones.json` — pesos de la red · `entrenamiento/` — `entrenar.py` y `frases.txt` para volver a entrenarla
 - `manifest.webmanifest`, `sw.js` — app instalable y modo sin conexión

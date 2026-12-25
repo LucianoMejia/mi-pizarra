@@ -119,8 +119,9 @@ canvas{ position:absolute; left:0; top:0; display:block; }
   position:absolute; top:12px; left:14px; z-index:9; height:48px; display:flex; align-items:center; gap:9px;
   padding:0 14px 0 10px; border-radius:var(--radius-md);
   background:var(--material); -webkit-backdrop-filter:saturate(180%) blur(20px); backdrop-filter:saturate(180%) blur(20px);
-  box-shadow:var(--shadow-bar); pointer-events:none;
+  box-shadow:var(--shadow-bar); transition:transform 160ms var(--ease-out);
 }
+#brand:active{ transform:scale(.97); }
 #brand img{ border-radius:7px; }
 #brand span{ font:600 17px/1 var(--font-display); letter-spacing:-0.022em; color:var(--ink); white-space:nowrap; }
 @media (max-width: 1320px){ #brand span{ display:none; } #brand{ padding:0 10px; } }

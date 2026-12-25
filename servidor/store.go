@@ -52,6 +52,7 @@ type Pizarra struct {
 	Paginas  int    `json:"paginas"`
 	BytesDoc int64  `json:"bytes_doc"`
 	BytesImg int64  `json:"bytes_img"`
+	Mini     int64  `json:"mini,omitempty"` // cuándo se hizo la miniatura (0 = no tiene)
 }
 
 // Compartida recuerda qué pizarras ajenas abrió cada cuenta, y con qué clave.

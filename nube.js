@@ -17,7 +17,7 @@ const DONDE = ['https://lucianomejia.github.io/mis-pendientes/config.json', 'htt
 
 const leer = (k, d = null) => { try { return JSON.parse(localStorage.getItem(k)) ?? d; } catch (_) { return d; } };
 const poner = (k, v) => { try { if (v === null) localStorage.removeItem(k); else localStorage.setItem(k, JSON.stringify(v)); return true; } catch (_) { return false; } };
-const K_SESION = 'mi-pizarra-sesion', K_NUBE = 'mi-pizarra-nube', K_NOMBRE = 'mi-pizarra-invitado', K_IDA = 'mi-pizarra-entrar';
+const K_SESION = 'mi-pizarra-sesion', K_NUBE = 'mi-pizarra-nube', K_NOMBRE = 'mi-pizarra-invitado', K_IDA = 'mi-pizarra-entrar', K_LISTA = 'mi-pizarra-lista';
 const azar = (n) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8Array(n)))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 const nid = () => azar(9);
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
@@ -67,7 +67,7 @@ function abrirSesion(r) {
   if (r.token) { token = r.token; poner(K_SESION, token); }
   yo = r.yo; pintarBarra();
 }
-function cerrarSesionLocal() { token = null; yo = null; poner(K_SESION, null); pintarBarra(); }
+function cerrarSesionLocal() { token = null; yo = null; ponerLista(null); poner(K_SESION, null); pintarBarra(); }
 async function cargarYo() {
   if (!token) return null;
   yo = await pedir('GET', '/api/yo'); pintarBarra(); return yo;
@@ -410,7 +410,7 @@ const LLEGA = {
     if (i >= 0) for (const o of cola.splice(i, 1)[0].ops) { const k = clavePend(o), n = pend.get(k) - 1; if (n > 0) pend.set(k, n); else pend.delete(k); }
     if (m.lleno && !avisoLleno) { avisoLleno = true; toast('Esta pizarra está casi llena: sigue en una nueva'); }
     if (N.limpiarLocal && !cola.length && !sucio && !subiendo.size) { N.limpiarLocal = false; poner('mi-pizarra-autosave', null); } // ya vive en la cuenta
-    pintarEstado(); tGuardar();
+    pintarEstado(); tGuardar(); programarMini();
   },
   entra(m) { gente.set(m.quien.k, m.quien); ultCur = ''; /* que quien llega sepa dónde estoy */ toast(`${m.quien.nombre} entró`); pintarBarra(); pintarPanel(true); },
   sale(m) { if (seguido === m.k) dejarDeSeguir(); gente.delete(m.k); vivas.delete(m.k); contarVivas(); M.repintar(); pintarBarra(); pintarPanel(true); },
@@ -521,9 +521,25 @@ function irConQuienSigo() {
 for (const t of ['pointerdown', 'wheel']) $('#ov').addEventListener(t, dejarDeSeguir, { capture: true, passive: true });
 
 /* ---------- Abrir, guardar y soltar ---------- */
-function reiniciar() { sombra = new Map(); cola = []; pend = new Map(); espera = []; sucio = false; refs.clear(); imagenes.clear(); gente.clear(); vivas.clear(); NUBE.vivas = 0; vivo = false; reintento = 0; avisoLleno = false; vivaMia = null; ultCur = ''; apunto = null; seguido = 0; pildora.hidden = true; }
-function ponerHash() { const h = N ? '#p=' + N.id + (N.rol !== 'dueno' && N.clave ? '.' + N.clave : '') : ''; if (location.hash !== h) history.replaceState(null, '', location.pathname + location.search + h); }
+function reiniciar() { sombra = new Map(); cola = []; pend = new Map(); espera = []; sucio = false; refs.clear(); imagenes.clear(); gente.clear(); vivas.clear(); NUBE.vivas = 0; vivo = false; reintento = 0; avisoLleno = false; vivaMia = null; ultCur = ''; faltaMini = false; apunto = null; seguido = 0; pildora.hidden = true; }
+function ponerHash() { const h = N && !NUBE.enInicio ? '#p=' + N.id + (N.rol !== 'dueno' && N.clave ? '.' + N.clave : '') : ''; if (location.hash !== h) history.replaceState(null, '', location.pathname + location.search + h); }
 let tG = 0; const tGuardar = () => { clearTimeout(tG); tG = setTimeout(() => NUBE.activa && NUBE.guardar(), 1200); };
+
+// Miniatura para el inicio: se rehace un rato después de escribir, o al salir de la pizarra.
+let tMini = 0, faltaMini = false;
+function programarMini() { faltaMini = true; clearTimeout(tMini); tMini = setTimeout(subirMini, 5000); }
+function subirMini() {
+  clearTimeout(tMini); if (!faltaMini || !N || !N.listo || !editable()) return;
+  const p = M.doc.pages[0]; if (p.items.some((i) => String(i.src || '').startsWith('a:'))) return;
+  faltaMini = false; mandarMini(N.id, N.clave, p);
+}
+async function mandarMini(id, clave, pagina) {
+  try {
+    const c = M.miniatura(pagina), b = await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.82)), { mini } = await pedir('PUT', `/api/pizarras/${id}/mini`, b, { clave });
+    const p = lista && [...lista.mias, ...lista.compartidas].find((x) => x.id === id); if (p) p.mini = mini;
+    NUBE.alCambiar();
+  } catch (_) {} // sin miniatura no se pierde nada
+}
 
 function abrir(id, clave = '', { subir = false, nombre = '' } = {}) {
   if (N && N.id === id) { if (clave && clave !== N.clave) { N.clave = clave; conectar(); } return; }
@@ -556,7 +572,7 @@ function soltar(volver = true, forzado = false) {
     M.commitEditor(); if (N.listo) comparar();
     if (cola.length && !vivo && !confirm('Hay cambios que todavía no se han guardado porque no hay conexión. Si sales ahora se perderán. ¿Salir?')) return false;
   }
-  const w = ws, quedan = cola.length; ws = null; clearTimeout(tReintento); clearTimeout(tG);
+  subirMini(); const w = ws, quedan = cola.length; ws = null; clearTimeout(tReintento); clearTimeout(tG);
   if (w) { w.onclose = null; w.onmessage = null; if (quedan && w.readyState === 1) setTimeout(() => w.close(), 4000); else w.close(); }
   N = null; NUBE.activa = false; reiniciar(); aplicarRol(); poner(K_NUBE, null); ponerHash();
   M.doc = { pages: [M.mkPage()] }; M.cur = 0; M.nombre(''); M.FP.items = [];
@@ -616,6 +632,7 @@ const LOGOS = {
   github: '<svg viewBox="0 0 24 24"><path fill="currentColor" d="M12 2C6.48 2 2 6.58 2 12.25c0 4.53 2.87 8.37 6.84 9.73.5.1.68-.22.68-.5v-1.9c-2.78.62-3.37-1.22-3.37-1.22-.46-1.2-1.11-1.53-1.11-1.53-.9-.63.07-.62.07-.62 1 .07 1.53 1.05 1.53 1.05.9 1.56 2.36 1.11 2.93.85.09-.67.35-1.11.63-1.37-2.22-.26-4.56-1.14-4.56-5.06 0-1.12.39-2.03 1.03-2.75-.1-.26-.45-1.31.1-2.72 0 0 .84-.28 2.75 1.05a9.3 9.3 0 0 1 5 0c1.91-1.33 2.75-1.05 2.75-1.05.55 1.41.2 2.46.1 2.72.64.72 1.03 1.63 1.03 2.75 0 3.93-2.34 4.79-4.57 5.05.36.32.68.94.68 1.9v2.81c0 .28.18.6.69.5A10.26 10.26 0 0 0 22 12.25C22 6.58 17.52 2 12 2z"/></svg>'
 };
 
+NUBE.alCambiar = () => {}; // inicio.js se entera por aquí de lo que cambia
 const barra = el('div', { id: 'nubeBar', clase: 'bar' });
 const panel = el('aside', { id: 'nubePanel', clase: 'sheet' });
 panel.setAttribute('aria-label', 'Mis pizarras y mi cuenta');
@@ -649,10 +666,12 @@ function pintarBarra() {
   if (yo) b.append(el('span', { clase: 'nv-av yo' }, inicial(yo.nombre))); else b.append(el('span', { clase: 'i', icono: 'user' }), el('span', { clase: 'tx' }, 'Entrar'));
   if (N) b.append(el('i', { clase: 'nv-punto' }));
   if (otros.length) b.append(el('b', { clase: 'nv-n' }, String(otros.length + 1)));
-  barra.append(b); pintarEstado();
+  barra.append(b); pintarEstado(); NUBE.alCambiar();
 }
 
-let vista = 'inicio', modo = 'entrar', tras = null, lista = null;
+let vista = 'inicio', modo = 'entrar', tras = null;
+let lista = token ? leer(K_LISTA) : null; // la última conocida, para mostrar el inicio de una vez y sin conexión
+function ponerLista(l) { lista = l; poner(K_LISTA, l); }
 const ACCIONES = {
   guardar: { id: 'guardar', f: () => guardarEnCuenta(false) }, compartir: { id: 'compartir', f: () => guardarEnCuenta(true) }
 };
@@ -666,11 +685,11 @@ let error = '';
 async function cargarTodo() {
   try {
     error = ''; cfg = await pedir('GET', '/api/config', null, { sinSesion: true });
-    if (token) { if (!yo) await cargarYo(); lista = await pedir('GET', '/api/pizarras'); }
+    if (token) { if (!yo) await cargarYo(); ponerLista(await pedir('GET', '/api/pizarras')); }
   } catch (e) { error = e.message || SIN_RED; }
-  pintarPanel();
+  pintarPanel(); NUBE.alCambiar();
 }
-async function trasEntrar() { const t = tras; tras = null; vista = 'inicio'; if (t) await t.f(); else abrirPanel(); }
+async function trasEntrar() { const t = tras; tras = null; vista = 'inicio'; if (t) await t.f(); else if (N) abrirPanel(); else { cerrarPanel(); NUBE.abrirInicio(); } }
 
 // Guarda en la cuenta lo que hay en pantalla; si se pidió compartir, muestra las opciones del enlace.
 async function guardarEnCuenta(compartir) {
@@ -700,14 +719,14 @@ function pintarPanel(soloGente) {
   if (soloGente) { const g = $('#nvGente'); if (g) g.replaceWith(verGente()); return; }
   const act = document.activeElement; if (act && cuerpo.contains(act) && act.tagName === 'INPUT' && act.value && vista === 'inicio' && !yo && token === null && cuerpo.dataset.v === 'entrar' + modo + !!cfg) return; // no borrar lo que se está escribiendo
   const alto = cuerpo.scrollTop; cuerpo.textContent = ''; cuerpo.dataset.v = '';
-  titulo.textContent = vista === 'cuenta' ? 'Mi cuenta' : yo ? 'Mis pizarras' : 'Tu cuenta';
+  titulo.textContent = vista === 'cuenta' ? 'Mi cuenta' : N ? 'Esta pizarra' : yo ? 'Mis pizarras' : 'Tu cuenta';
   if (vista === 'cuenta' && yo) { verCuenta(); cuerpo.scrollTop = alto; return; }
   if (N) verEsta();
   if (error) cuerpo.append(el('p', { clase: 'nv-error' }, error), boton('Reintentar', cargarTodo));
   if (!token) { verEntrar(); return; }
   if (!yo) { if (!error) cuerpo.append(el('p', { clase: 'note' }, 'Cargando…')); return; }
   if (!N) cuerpo.append(el('section', { clase: 'nv-caja' }, el('strong', {}, 'Pizarra de este dispositivo'), el('p', { clase: 'note' }, 'Solo está aquí. Guárdala en tu cuenta para abrirla en cualquier lado y compartirla.'), boton('Guardar en mi cuenta', (e) => ocupando(e.currentTarget, () => guardarEnCuenta(false)), 'pri')));
-  verLista();
+  cuerpo.append(boton('Ver todas mis pizarras', () => { cerrarPanel(); NUBE.abrirInicio(); }, 'ancho', 'tools'));
   cuerpo.append(el('hr'), el('button', { clase: 'nv-fila', onclick: () => { vista = 'cuenta'; pintarPanel(); } }, el('span', { clase: 'nv-av yo' }, inicial(yo.nombre)), el('span', { clase: 'tx' }, el('b', {}, yo.nombre), el('small', {}, 'Mi cuenta')), el('span', { clase: 'i', icono: 'right' })));
   cuerpo.scrollTop = alto;
 }
@@ -742,42 +761,19 @@ function verEsta() {
     const i = campo({ value: leer(K_NOMBRE, '') || '', placeholder: 'Tu nombre, para que te reconozcan', maxLength: 40, 'aria-label': 'Tu nombre', onkeydown: (e) => { if (e.key === 'Enter') i.blur(); }, onchange: () => { poner(K_NOMBRE, i.value.trim()); if (N && vivo) conectar(); toast('Listo'); } });
     s.append(i);
   }
-  s.append(el('div', { clase: 'nv-dos' }, !dueno && token ? boton('Guardar una copia', (e) => ocupando(e.currentTarget, async () => { if (await crear((N.nombre || 'Pizarra') + ' (copia)')) { toast('Copia guardada en tu cuenta ✓'); cargarTodo(); } })) : null, boton('Cerrar pizarra', () => { if (soltar(true) !== false) cargarTodo(); })));
+  s.append(el('div', { clase: 'nv-dos' }, !dueno && token ? boton('Guardar una copia', (e) => ocupando(e.currentTarget, async () => { if (await crear((N.nombre || 'Pizarra') + ' (copia)')) { toast('Copia guardada en tu cuenta ✓'); cargarTodo(); } })) : null, !token ? boton('Salir de la pizarra', () => soltar(true)) : null));
   cuerpo.append(s); pintarEstado();
 }
-const enlace = () => (location.protocol.startsWith('http') && cfg && APP_AQUI() === cfg.retorno ? APP_AQUI() : APP) + `#p=${N.id}.${N.clave}`;
-async function copiar() { try { await navigator.clipboard.writeText(enlace()); toast('Enlace copiado ✓'); } catch (_) { toast('Selecciona el enlace y cópialo'); } }
-async function cambiar(c) {
-  const id = N.id;
-  try {
-    const f = await pedir('PATCH', '/api/pizarras/' + id, c);
-    if (N && N.id === id) { N.nombre = f.nombre; N.enlace = f.enlace; N.clave = f.clave; M.nombre(f.nombre); }
-    if (c.enlace) copiar();
-    if (lista) lista.mias = lista.mias.map((p) => (p.id === id ? f : p));
-  } catch (e) { fallo(e); }
-  pintarPanel();
+const enlace = (p = N) => (location.protocol.startsWith('http') && cfg && APP_AQUI() === cfg.retorno ? APP_AQUI() : APP) + `#p=${p.id}.${p.clave}`;
+async function copiar(p) { try { await navigator.clipboard.writeText(enlace(p && p.id ? p : N)); toast('Enlace copiado ✓'); } catch (_) { toast('Selecciona el enlace y cópialo'); } }
+async function editarFicha(id, c) {
+  const f = await pedir('PATCH', '/api/pizarras/' + id, c);
+  if (N && N.id === id) { N.nombre = f.nombre; N.enlace = f.enlace; N.clave = f.clave; M.nombre(f.nombre); }
+  if (lista) ponerLista({ ...lista, mias: lista.mias.map((p) => (p.id === id ? { ...p, ...f } : p)) });
+  if (c.enlace) copiar(f);
+  pintarPanel(); return f;
 }
-
-function verLista() {
-  cuerpo.append(el('div', { clase: 'nv-cab' }, el('h4', {}, 'Guardadas en mi cuenta'), boton('Nueva', (e) => ocupando(e.currentTarget, nuevaEnCuenta), 'chico', 'plus')));
-  if (!lista) { cuerpo.append(el('p', { clase: 'note' }, error ? '' : 'Cargando…')); return; }
-  const fila = (p, mia) => {
-    const datos = [mia ? '' : `de ${p.autor}`, hace(p.mod), p.paginas > 1 ? `${p.paginas} páginas` : '', mia && p.enlace ? 'compartida' : '', p.gente ? `${p.gente} dentro` : ''].filter(Boolean).join(' · ');
-    return el('div', { clase: 'nv-item' + (N && N.id === p.id ? ' on' : '') },
-      el('button', { clase: 'nv-fila', onclick: () => { abrir(p.id, mia ? '' : p.clave); if (N && N.id === p.id) { if (mia) N.rol = 'dueno'; cerrarPanel(); } } }, el('span', { clase: 'i', icono: mia ? 'file' : 'users' }), el('span', { clase: 'tx' }, el('b', {}, p.nombre), el('small', {}, datos))),
-      el('button', { clase: 'mini', title: mia ? 'Borrar' : 'Quitar de la lista', 'aria-label': (mia ? 'Borrar ' : 'Quitar ') + p.nombre, icono: mia ? 'trash' : 'x2', onclick: (e) => quitar(e.currentTarget, p, mia) }));
-  };
-  if (!lista.mias.length) cuerpo.append(el('p', { clase: 'note' }, 'Todavía no has guardado ninguna.'));
-  for (const p of lista.mias) cuerpo.append(fila(p, true));
-  if (lista.compartidas.length) { cuerpo.append(el('h4', {}, 'Compartidas conmigo')); for (const p of lista.compartidas) cuerpo.append(fila(p, false)); }
-}
-function quitar(b, p, mia) {
-  if (mia && !confirm(`¿Borrar «${p.nombre}»? Se borra para todos y no se puede recuperar.`)) return;
-  ocupando(b, async () => {
-    if (mia && N && N.id === p.id) soltar(true, true);
-    await pedir('DELETE', (mia ? '/api/pizarras/' : '/api/compartidas/') + p.id); await cargarTodo();
-  });
-}
+const cambiar = (c) => editarFicha(N.id, c).catch((e) => { fallo(e); pintarPanel(); });
 
 function verEntrar() {
   cuerpo.dataset.v = 'entrar' + modo + !!cfg;
@@ -801,7 +797,7 @@ function verEntrar() {
 }
 
 function verCuenta() {
-  cuerpo.append(el('button', { clase: 'nv-link iz', onclick: () => { vista = 'inicio'; pintarPanel(); cargarTodo(); } }, '‹ Mis pizarras'));
+  cuerpo.append(el('button', { clase: 'nv-link iz', onclick: () => { if (NUBE.enInicio) { cerrarPanel(); return; } vista = 'inicio'; pintarPanel(); cargarTodo(); } }, '‹ Volver'));
   const n = campo({ value: yo.nombre, maxLength: 40, 'aria-label': 'Tu nombre', onkeydown: (e) => { if (e.key === 'Enter') n.blur(); }, onchange: async () => { try { yo = await pedir('PATCH', '/api/yo', { nombre: n.value }); toast('Nombre guardado ✓'); pintarBarra(); if (N && vivo) conectar(); } catch (e) { fallo(e); n.value = yo.nombre; } } });
   cuerpo.append(el('h4', {}, 'Nombre'), n);
   if (yo.usuario) cuerpo.append(el('p', { clase: 'note' }, 'Usuario: ' + yo.usuario));
@@ -821,24 +817,31 @@ function verCuenta() {
   cuerpo.append(el('hr'), boton('Cerrar sesión', async (e) => ocupando(e.currentTarget, async () => {
     if (N && soltar(true) === false) return;
     try { await pedir('POST', '/api/auth/salir'); } catch (_) {}
-    cerrarSesionLocal(); lista = null; vista = 'inicio'; modo = 'entrar'; pintarPanel(); toast('Sesión cerrada');
+    cerrarSesionLocal(); vista = 'inicio'; modo = 'entrar'; pintarPanel(); toast('Sesión cerrada');
   })), el('button', { clase: 'nv-link peligro', onclick: async () => {
     if (!confirm('¿Borrar tu cuenta? Se borran también todas tus pizarras, para ti y para quienes las comparten. No se puede recuperar.')) return;
     let clave = ''; if (yo.tieneClave) { clave = prompt('Escribe tu contraseña para confirmar'); if (clave === null) return; }
-    try { await pedir('POST', '/api/yo/borrar', { confirmar: true, clave }); if (N) soltar(true, true); cerrarSesionLocal(); lista = null; vista = 'inicio'; pintarPanel(); toast('Cuenta borrada'); } catch (e) { fallo(e); }
+    try { await pedir('POST', '/api/yo/borrar', { confirmar: true, clave }); if (N) soltar(true, true); cerrarSesionLocal(); vista = 'inicio'; pintarPanel(); toast('Cuenta borrada'); } catch (e) { fallo(e); }
   } }, 'Borrar mi cuenta'));
 }
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && panel.classList.contains('show')) { cerrarPanel(); e.stopPropagation(); } }, true);
 
+NUBE.conCuenta = () => !!token; NUBE.nueva = nuevaEnCuenta;
+NUBE.api = {
+  pedir, el, boton, campo, ocupando, fallo, hace, inicial, limpio, leer, poner, cargarTodo, ponerLista, abrir, soltar, crear, editarFicha, copiar, mandarMini, cerrarPanel, ponerHash,
+  get yo() { return yo; }, get abierta() { return N; }, get lista() { return lista; }, get error() { return error; }, get enlace() { return enlace; }
+};
+
 /* ---------- Arranque ---------- */
 const deHash = () => { const m = location.hash.match(/^#p=([\w-]{8,40})(?:\.([\w-]{4,40}))?$/); return m && { id: m[1], clave: m[2] || '' }; };
-addEventListener('hashchange', () => { const h = deHash(); if (h) abrir(h.id, h.clave); });
-(async () => {
+addEventListener('hashchange', () => { const h = deHash(); if (h) { NUBE.cerrarInicio(); abrir(h.id, h.clave); } });
+NUBE.arrancar = async () => { // lo llama inicio.js cuando ya está lista su pantalla
   pintarBarra();
+  if (token && !location.hash && !/[?&]state=/.test(location.search)) NUBE.abrirInicio(); // con cuenta, la app empieza en el inicio; un enlace va directo a su pizarra
   const volvio = await volverDeProveedor();
   const h = deHash(), g = leer(K_NUBE);
   if (h) abrir(h.id, h.clave); else if (g && g.id && !tras) abrir(g.id, g.clave); // al volver a abrir la app, sigue donde ibas
   if (token && !yo) cargarYo().catch(() => {});
   void volvio;
-})();
+};
 })();

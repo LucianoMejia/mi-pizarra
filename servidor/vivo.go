@@ -356,6 +356,17 @@ func (ss *Salas) GuardarTodo() {
 	}
 }
 
+// GuardarYa escribe en disco lo pendiente de una pizarra abierta.
+func (ss *Salas) GuardarYa(id string) error {
+	ss.mu.Lock()
+	s := ss.m[id]
+	ss.mu.Unlock()
+	if s == nil {
+		return nil
+	}
+	return ss.guardar(s)
+}
+
 func (ss *Salas) guardar(s *Sala) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()

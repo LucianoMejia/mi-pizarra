@@ -56,6 +56,7 @@ const ICONS = {
   chev: '<path d="m6 9 6 6 6-6"/>',
   tools: '<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><path d="M17.5 14v7M14 17.5h7"/>',
   halfc: '<circle cx="12" cy="12" r="8.5"/><path d="M12 3.5a8.5 8.5 0 0 1 0 17z" fill="currentColor"/>',
+  home: '<path d="M3 11l9-8 9 8"/><path d="M5 9.5V20h5v-6h4v6h5V9.5"/>', dots: '<circle cx="5" cy="12" r="1.2"/><circle cx="12" cy="12" r="1.2"/><circle cx="19" cy="12" r="1.2"/>', search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-4-4"/>',
   user: '<circle cx="12" cy="8" r="4"/><path d="M4 21c0-4 3.6-6.5 8-6.5s8 2.5 8 6.5"/>',
   users: '<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c0-3.5 2.9-5.5 6.5-5.5s6.5 2 6.5 5.5"/><path d="M16 4.8a3.5 3.5 0 0 1 0 6.4M18 14.8c2.2.8 3.5 2.6 3.5 5.2"/>',
   share: '<path d="M12 15V4M8 8l4-4 4 4"/><path d="M6 11H5a1 1 0 0 0-1 1v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7a1 1 0 0 0-1-1h-1"/>',
@@ -127,7 +128,7 @@ let laser = [], laserOn = false;
 const mkPage = (from) => ({ bg: from ? from.bg : 'grid', board: from ? from.board : 'white', items: [], undo: [], redo: [], view: from && from.view ? { ...from.view } : null });
 const P = () => doc.pages[cur];
 // Ganchos de nube.js (cuentas y trabajo en vivo). Sin él, la pizarra funciona igual que siempre en este dispositivo.
-const NUBE = { activa: false, soloVer: false, vivas: 0, cambio() {}, guardar() {}, soltar() {}, dibujar() {}, encima() {}, abrirPanel() {}, guardarEnCuenta() {} };
+const NUBE = { activa: false, soloVer: false, vivas: 0, cambio() {}, guardar() {}, soltar() {}, dibujar() {}, encima() {}, abrirPanel() {}, guardarEnCuenta() {}, conCuenta: () => false, nueva() {}, enInicio: false, abrirInicio() {} };
 const soloVer = () => { if (NUBE.soloVer) toast('Solo puedes ver esta pizarra'); return NUBE.soloVer; };
 const r2 = (n) => Math.round(n * 100) / 100;
 const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
@@ -2725,6 +2726,7 @@ async function pasteFromClipboardAPI(manual) {
   return false;
 }
 window.addEventListener('paste', async (e) => {
+  if (NUBE.enInicio) return;
   pastePending = 0;
   if ($('#modalBg').classList.contains('show')) return;
   const t = e.target;
@@ -2740,6 +2742,7 @@ window.addEventListener('paste', async (e) => {
   if (!(await pasteFromClipboardAPI(false))) toast('No hay una imagen copiada. Copia la imagen (no el archivo) o arrástrala aquí');
 });
 window.addEventListener('keydown', (e) => {
+  if (NUBE.enInicio) return;
   if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'v' && e.target !== ed && !(e.target.tagName === 'INPUT' && e.target.type === 'text')) {
     const id = ++pastePending;
     // Si el navegador no dispara el evento paste, leemos el portapapeles directamente.
@@ -2773,10 +2776,19 @@ function renderPageCanvas(p, scale = 2) {
   const bw = b[2] - b[0], bh = b[3] - b[1];
   let sc = scale; const maxPx = 6000; if (Math.max(bw, bh) * sc > maxPx) sc = maxPx / Math.max(bw, bh);
   const cw = Math.max(1, Math.ceil(bw * sc)), ch = Math.max(1, Math.ceil(bh * sc));
+  return pintarPagina(p, { x: -b[0] * sc, y: -b[1] * sc, s: sc }, cw, ch);
+}
+// Página en pequeño, con todo lo dibujado a la vista: para la pantalla de inicio.
+function miniatura(p, cw = 480, ch = 300) {
+  const b = unionBox(p.items.filter((i) => !i.er)) || [0, 0, 1000, 625], m = 26;
+  const s = Math.min(0.6, (cw - 2 * m) / Math.max(1, b[2] - b[0]), (ch - 2 * m) / Math.max(1, b[3] - b[1]));
+  return pintarPagina(p, { s, x: cw / 2 - ((b[0] + b[2]) / 2) * s, y: ch / 2 - ((b[1] + b[3]) / 2) * s }, cw, ch);
+}
+function pintarPagina(p, v, cw, ch) {
+  const sc = v.s;
   const c1 = document.createElement('canvas'); c1.width = cw; c1.height = ch;
   const c2 = document.createElement('canvas'); c2.width = cw; c2.height = ch;
   const x1 = c1.getContext('2d'), x2 = c2.getContext('2d');
-  const v = { x: -b[0] * sc, y: -b[1] * sc, s: sc };
   paintBoard = BOARDS[p.board] || BOARDS.white;
   drawBg(x1, p, v, cw, ch, 1);
   x1.setTransform(sc, 0, 0, sc, v.x, v.y); drawBgItems(x1, p);
@@ -2870,6 +2882,7 @@ async function openFile() {
 $('#fileInput').addEventListener('change', async (e) => { const f = e.target.files[0]; if (f) { fileHandle = null; loadText(await f.text(), f.name.replace(/\.(pizarra|json)$/i, '')); } e.target.value = ''; });
 function newDoc() {
   commitEditor();
+  if (NUBE.conCuenta()) { NUBE.nueva(); return; } // en la cuenta no se pierde nada: la actual ya está guardada
   if (NUBE.activa) { if (NUBE.soltar(true) === false || (doc.pages.length === 1 && !P().items.length)) return; }
   if (!confirm('¿Crear una pizarra nueva? Lo que no hayas guardado en un archivo o en tu cuenta se perderá.')) return;
   doc = { pages: [mkPage()] }; cur = 0; filePath = null; fileHandle = null; dirty = false; afterPageChange(); changed();
@@ -3293,7 +3306,7 @@ document.addEventListener('pointerdown', (e) => { if (!e.target.closest('.pop') 
 
 function buildMenu() {
   const items = [
-    ['user', 'Mis pizarras y mi cuenta', '', () => NUBE.abrirPanel()], ['users', 'Compartir esta pizarra…', '', () => NUBE.guardarEnCuenta(true)], null,
+    ['tools', 'Inicio: todas mis pizarras', '', () => NUBE.abrirInicio()], ['user', 'Mi cuenta', '', () => NUBE.abrirPanel('cuenta')], ['users', 'Compartir esta pizarra…', '', () => NUBE.guardarEnCuenta(true)], null,
     ['file', 'Nueva pizarra', '', newDoc], ['open', 'Abrir…', 'Ctrl+O', openFile], ['save', 'Guardar', 'Ctrl+S', () => save(false)],
     ['save', 'Guardar como archivo…', 'Ctrl+Mayús+S', () => save(true)], null,
     ['pdf', 'Abrir PDF como páginas…', '', () => pdfInput.click()],
@@ -3422,6 +3435,7 @@ function paste(offset = 30) {
   clipboard = JSON.stringify(items); setTool('select'); S.sel = items; changed();
 }
 window.addEventListener('keydown', (e) => {
+  if (NUBE.enInicio) return;
   if ($('#modalBg').classList.contains('show')) { if (e.key === 'Escape' || e.key === 'Enter') closeAbout(); return; }
   if ((e.ctrlKey || e.metaKey) && !e.altKey && ['s', 'o', 'p'].includes(e.key.toLowerCase())) {
     e.preventDefault(); const kk = e.key.toLowerCase();
@@ -3499,7 +3513,7 @@ window.addEventListener('resize', () => { resize(); if (FP.open) fpLayout(); });
 window.addEventListener('beforeunload', autosave);
 document.addEventListener('visibilitychange', () => { if (document.hidden && dirty) autosave(); });
 window.addEventListener('dragover', (e) => e.preventDefault());
-window.addEventListener('drop', async (e) => { e.preventDefault();
+window.addEventListener('drop', async (e) => { e.preventDefault(); if (NUBE.enInicio) return;
   const pf = [...(e.dataTransfer.files || [])].find((f) => f.type === 'application/pdf' || /\.pdf$/i.test(f.name)); if (pf) { importPdf(pf); return; }
   const imgs = await imagesFromData(e.dataTransfer); if (imgs.length && await insertImages(imgs, toWorld(e.clientX, e.clientY))) return; const f = e.dataTransfer.files[0]; if (f && /\.(pizarra|json)$/i.test(f.name)) { fileHandle = null; loadText(await f.text(), f.name.replace(/\.(pizarra|json)$/i, '')); } });
 
@@ -3538,6 +3552,11 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.8.0', items: [
+    ['🏠', 'Nuevo inicio: todas tus pizarras con su miniatura. Con tu cuenta, la app abre ahí; también llegas tocando el logo o la casita.'],
+    ['🗂️', 'Desde el inicio creas, abres, buscas, ordenas, cambias el nombre, duplicas, compartes y borras.'],
+    ['👥', 'Las que te comparten salen aparte, con cuántas personas hay dentro, y puedes guardarte una copia.']
+  ] },
   { v: '1.7.1', items: [
     ['🎯', 'Trabajo en vivo: el cursor de cada persona ya sale en el lugar exacto, aunque tengan otro zoom u otra pantalla.'],
     ['👀', 'Toca el círculo de alguien para seguirlo: ves la misma parte de la pizarra que esa persona hasta que te muevas.'],
@@ -3910,7 +3929,7 @@ const interno = {
   get doc() { return doc; }, set doc(d) { doc = d; }, get cur() { return cur; }, set cur(n) { cur = n; },
   get act() { return act; }, get live() { return live; }, get hover() { return hover; }, get edState() { return edState; }, get sinRespaldo() { return sinRespaldo; },
   toWorld, toScreen, afterPageChange, updatePageUI, updateZoomUI, updateHistoryUI, updateBgPop, syncColorToBoard, commitEditor, closeGraphPanel, closePops, closeHelp, setTool, autosave, drawOverlay, req,
-  nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, repintar() { cacheValid = false; req(); }, loadText
+  nombre(n) { filePath = n || null; fileHandle = null; dirty = false; setTitle(); }, newDoc, miniatura, repintar() { cacheValid = false; req(); }, loadText
 };
 window.MiPizarra = {
   interno,

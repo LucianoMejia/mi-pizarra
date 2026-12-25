@@ -1,0 +1,71 @@
+/* Mi Pizarra — pantalla de inicio (inicio.js). */
+#inicio{ position:fixed; inset:0; z-index:35; display:flex; flex-direction:column; background:var(--paper); animation:in-abre 220ms var(--ease-out); }
+@keyframes in-abre{ from{ opacity:0; } }
+body.en-inicio #nubePanel{ z-index:45; } body.en-inicio .wn{ z-index:44; } body.en-inicio #aiFab{ visibility:hidden; }
+#inMenu{ position:fixed; z-index:46; }
+#btnInicio{ display:none; }
+@media (max-width: 1100px){ #btnInicio{ display:grid; } }
+
+.in-cab{ flex:none; display:grid; grid-template-columns:1fr minmax(0, 420px) 1fr; align-items:center; gap:16px; padding:calc(12px + env(safe-area-inset-top,0px)) 28px 12px; }
+.in-logo{ display:flex; align-items:center; gap:10px; font:600 18px/1 var(--font-display); letter-spacing:-0.022em; white-space:nowrap; }
+.in-logo img{ border-radius:8px; }
+.in-buscar{ position:relative; display:block; grid-column:2; }
+.in-buscar .i{ position:absolute; left:12px; top:0; bottom:0; display:grid; place-items:center; color:var(--ink-faint); pointer-events:none; }
+.in-buscar svg{ width:17px; height:17px; }
+.in-buscar .nv-in{ height:40px; padding-left:37px; border-radius:980px; }
+.in-cuenta{ grid-column:3; justify-self:end; }
+.in-cuenta .nv-av{ width:36px; height:36px; font-size:15px; }
+
+.in-cuerpo{ flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; padding:14px 28px calc(40px + env(safe-area-inset-bottom,0px)); }
+.in-cuerpo > *{ max-width:1240px; margin-left:auto; margin-right:auto; }
+.in-titulo{ display:flex; align-items:center; gap:12px; margin-bottom:20px; }
+.in-titulo h1{ flex:1; margin:0; font:700 30px/1.15 var(--font-display); letter-spacing:-0.025em; }
+.in-cuerpo h2{ margin-top:36px; margin-bottom:16px; font:600 20px/1.2 var(--font-display); letter-spacing:-0.02em; }
+.in-orden{ height:42px; padding:0 10px; border:0; border-radius:var(--radius-sm); background:transparent; color:var(--ink-soft); font:500 14px/1 var(--font-ui); cursor:pointer; }
+.in-orden option{ background:var(--panel); color:var(--ink); }
+.in-titulo .nv-btn .i, .in-nada .i{ display:grid; place-items:center; }
+.in-titulo .nv-btn .i svg{ width:18px; height:18px; fill:none; stroke:currentColor; stroke-width:2; stroke-linecap:round; }
+.in-buscar svg, .in-nada svg, .in-vacia svg{ fill:none; stroke:currentColor; stroke-width:1.8; stroke-linecap:round; stroke-linejoin:round; }
+.in-aviso{ display:flex; align-items:center; justify-content:space-between; gap:20px; margin-bottom:22px; padding:16px 18px; border-radius:var(--radius-md); background:var(--panel); box-shadow:0 0 0 .5px var(--separator); }
+.in-aviso strong{ font:600 16px/1.3 var(--font-display); } .in-aviso p{ margin:3px 0 0; font-size:14px; line-height:1.45; color:var(--ink-soft); } .in-aviso .nv-btn{ flex:none; }
+
+.in-reja{ display:grid; grid-template-columns:repeat(auto-fill, minmax(236px, 1fr)); gap:24px 20px; }
+.in-carta{ min-width:0; }
+.in-mini{ position:relative; display:block; width:100%; aspect-ratio:8/5; overflow:hidden; border-radius:var(--radius-md); background:var(--panel); box-shadow:0 0 0 .5px var(--rule), var(--shadow); transition:transform 200ms var(--ease-out), box-shadow 200ms var(--ease-out); }
+.in-mini canvas, .in-mini img{ position:static; display:block; width:100%; height:100%; object-fit:cover; }
+.in-mini:active{ transform:scale(.985); }
+.in-mini:focus-visible{ box-shadow:0 0 0 4px var(--focus); }
+.in-carta.on .in-mini{ box-shadow:0 0 0 2px var(--accent); }
+.in-vacia{ position:absolute; inset:0; display:grid; place-items:center; color:var(--ink-faint); } .in-vacia svg{ width:28px; height:28px; }
+.in-marca{ position:absolute; left:9px; bottom:9px; padding:5px 9px; border-radius:980px; background:rgba(28,28,30,.78); color:#fff; font:600 11.5px/1 var(--font-ui); }
+.in-pie{ display:flex; align-items:flex-start; gap:4px; padding:9px 0 0 3px; }
+.in-pie .tx{ flex:1; min-width:0; display:flex; flex-direction:column; gap:2px; }
+.in-pie b, .in-pie small{ overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.in-pie b{ font:600 15px/1.3 var(--font-ui); } .in-pie small{ font-size:13px; line-height:1.35; color:var(--ink-soft); }
+.in-pie .ib{ flex:none; width:36px; height:36px; color:var(--ink-soft); }
+.in-pie .ib svg{ fill:currentColor; }
+.in-nombre{ height:32px; padding:0 9px; font-weight:600; }
+.in-carta.espera .in-mini{ box-shadow:none; background:var(--fill); animation:in-late 1.4s ease-in-out infinite alternate; }
+@keyframes in-late{ to{ opacity:.45; } }
+.in-nada{ padding:56px 0; text-align:center; color:var(--ink-soft); } .in-nada svg{ width:34px; height:34px; } .in-nada p{ margin:10px 0 0; }
+.in-compartir{ width:min(310px, calc(100vw - 40px)); padding:2px 8px 8px; } .in-compartir h4{ margin:8px 2px; text-transform:none; letter-spacing:0; } .in-compartir .nv-btn{ width:100%; }
+.nv-btn.ancho{ width:100%; margin-top:10px; }
+@media (hover:hover) and (pointer:fine){
+  .in-mini:hover{ transform:translateY(-2px); box-shadow:0 0 0 .5px var(--rule), 0 14px 32px -14px rgba(0,0,0,.3); }
+  .in-carta.on .in-mini:hover{ box-shadow:0 0 0 2px var(--accent), 0 14px 32px -14px rgba(0,0,0,.3); }
+  .in-titulo .nv-btn.pri:hover, .in-aviso .nv-btn.pri:hover, .in-cuenta .nv-btn.pri:hover{ filter:brightness(1.07); }
+}
+@media (max-width: 760px){
+  .in-cab{ grid-template-columns:1fr auto; gap:12px; padding-left:16px; padding-right:16px; }
+  .in-cuenta{ grid-column:2; } .in-buscar{ grid-column:1 / -1; grid-row:2; }
+  .in-cuerpo{ padding:10px 16px calc(28px + env(safe-area-inset-bottom,0px)); }
+  .in-titulo{ flex-wrap:wrap; gap:8px 10px; margin-bottom:16px; } .in-titulo h1{ font-size:26px; } .in-orden{ order:3; margin-left:-10px; padding:0 6px; height:32px; font-size:14px !important; }
+  .in-reja{ grid-template-columns:repeat(2, minmax(0, 1fr)); gap:18px 14px; }
+  .in-pie b{ font-size:14px; } .in-pie small{ font-size:12px; } .in-pie .ib{ margin-right:-6px; }
+  .in-aviso{ flex-direction:column; align-items:stretch; gap:12px; }
+}
+@media (max-width: 760px), (max-height: 500px) and (pointer: coarse){ /* con la casita, la barra de páginas va a la izquierda para no tocar la cuenta */
+  #pagebar{ left:8px; transform:none; }
+  #pagebar #pageLabel{ min-width:46px; }
+}
+@media (max-width: 380px){ #pagebar .ib{ width:33px; } #pagebar .sep{ margin:0 2px; } }
