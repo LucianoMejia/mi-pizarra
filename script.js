@@ -126,7 +126,7 @@ let doc, cur = 0, filePath = null;
 let live = null, act = null, raf = 0;
 let hover = null, spaceDown = false, penSeen = false, clipboard = null;
 const touches = new Map();
-let laser = [], laserOn = false;
+let laser = [], tipoPuntero = 'mouse';
 
 const mkPage = (from) => ({ bg: from ? from.bg : 'grid', board: from ? from.board : 'white', items: [], notas: [], undo: [], redo: [], view: from && from.view ? { ...from.view } : null });
 const P = () => doc.pages[cur];
@@ -1038,6 +1038,11 @@ function olvidar(it) { fichas.delete(it); inkCache.delete(it); }
 
 /* ---------- Render ---------- */
 function req() { if (!raf) raf = requestAnimationFrame(render); }
+// Solo lo que va encima (el láser): la tinta y el fondo se quedan como están.
+let rafEncima = 0;
+function reqEncima() {
+  if (!raf && !rafEncima) rafEncima = requestAnimationFrame(() => { rafEncima = 0; if (raf) return; try { drawOverlay(); } catch (err) { console.error(err); } if (laser.length) reqEncima(); });
+}
 // Deja el contexto limpio: sin recortes, transformaciones ni estados guardados que hayan quedado de un dibujo interrumpido.
 function resetCtx(ctx) {
   if (ctx.reset) ctx.reset();
@@ -1138,7 +1143,7 @@ function render() {
   NUBE.dibujar(inkX);
   try { drawOverlay(); } catch (err) { console.error(err); }
   if (edState) layoutEditor();
-  if (laser.length || laserOn) req();
+  if (laser.length) reqEncima();
 }
 // Mover muchos elementos a la vez: se pintan una sola vez en una capa y se corre la capa; al soltar se mueven de verdad.
 function capaDeMover() {
@@ -1148,6 +1153,48 @@ function capaDeMover() {
   return { x: 0, y: 0, v: [v.x, v.y, v.s].join(), capa, quien, caja: unionBox(S.sel) };
 }
 function soltarCapa(a) { if (!a || !a.lejos) return; const { x, y } = a.lejos; a.lejos = null; for (const it of S.sel) moveItem(it, x, y); }
+/* Puntero láser. El resplandor son trazos anchos y tenues, no sombras: difuminar cada pedacito en cada cuadro es lo que lo
+   hacía ir a tirones. La estela se parte en tramos que se unen a mitad de camino entre puntos, así la curva sale lisa. */
+const LASER_MS = 650, LASER_CAPAS = [[16, 0.07], [10, 0.12], [5, 0.22], [0, 1]]; // cuánto sobresale y qué tan opaca
+function laserPunto(ev, corte) {
+  const [x, y] = toWorld(ev.clientX, ev.clientY), l = laser[laser.length - 1], ya = performance.now();
+  if (!corte && l && Math.hypot(x - l.x, y - l.y) * view().s < 2) return;
+  laser.push({ x, y, t: ev.timeStamp > ya - 200 && ev.timeStamp <= ya ? ev.timeStamp : ya, corte });
+}
+function drawLaser(ctx) {
+  const now = performance.now(); let n = 0; while (n < laser.length && now - laser[n].t >= LASER_MS) n++;
+  if (n) laser.splice(0, n);
+  const q = laser.map((p) => toScreen(p.x, p.y)), medio = (i) => [(q[i - 1][0] + q[i][0]) / 2, (q[i - 1][1] + q[i][1]) / 2];
+  // Tramos seguidos de la misma edad se pintan de una vez: a lo sumo unos 20 por capa, por rápido que sea el mouse.
+  const tramos = []; let t = null;
+  for (let i = 1; i < q.length; i++) {
+    if (laser[i].corte) { t = null; continue; }
+    const k = Math.ceil((1 - (now - laser[i].t) / LASER_MS) * 20) / 20, ini = i === 1 || laser[i - 1].corte, fin = i === q.length - 1 || laser[i + 1].corte;
+    if (!t || t.k !== k) { t = { k, d: new Path2D() }; t.d.moveTo(...(ini ? q[i - 1] : medio(i))); tramos.push(t); }
+    if (ini) t.d.lineTo(...medio(i));
+    if (fin) t.d.lineTo(...q[i]); else t.d.quadraticCurveTo(...q[i], ...medio(i + 1));
+  }
+  ctx.lineCap = 'butt'; ctx.lineJoin = 'round';
+  for (const [ancho, op] of LASER_CAPAS) for (const { k, d } of tramos) { ctx.strokeStyle = `rgba(255,40,40,${op * k})`; ctx.lineWidth = 2 + (5 + ancho) * k; ctx.stroke(d); }
+  if (tramos.length && !laser[laser.length - 1].corte) { const { k } = tramos[tramos.length - 1], [x, y] = q[q.length - 1]; ctx.fillStyle = `rgba(255,40,40,${k})`; ctx.beginPath(); ctx.arc(x, y, 1 + 2.5 * k, 0, Math.PI * 2); ctx.fill(); } // punta redonda
+  if (hover && S.tool === 'laser' && !laserNativo()) ctx.drawImage(puntoLaser(DPR), hover[0] - 16, hover[1] - 16, 32, 32);
+}
+// El punto rojo. Con mouse es el cursor mismo: lo mueve el sistema, así que nunca se atrasa aunque la pizarra esté ocupada.
+let puntoHecho = null;
+function puntoLaser(k) {
+  if (puntoHecho && puntoHecho.k === k) return puntoHecho;
+  const c = document.createElement('canvas'), x = c.getContext('2d'); c.k = k; c.width = c.height = Math.round(32 * k); x.scale(c.width / 32, c.width / 32);
+  const g = x.createRadialGradient(16, 16, 5, 16, 16, 16); g.addColorStop(0, 'rgba(255,45,45,.6)'); g.addColorStop(0.4, 'rgba(255,45,45,.22)'); g.addColorStop(1, 'rgba(255,45,45,0)');
+  x.fillStyle = g; x.fillRect(0, 0, 32, 32); x.fillStyle = '#ff2d2d'; x.beginPath(); x.arc(16, 16, 6, 0, Math.PI * 2); x.fill();
+  return (puntoHecho = c);
+}
+const laserNativo = () => tipoPuntero === 'mouse' && !spaceDown;
+let cursorHecho = '';
+function cursorLaser() {
+  if (cursorHecho) return cursorHecho;
+  const [a, b] = [1, 2].map((k) => `url("${puntoLaser(k).toDataURL()}")`), juego = `image-set(${a} 1x, ${b} 2x) 16 16, crosshair`;
+  return (cursorHecho = CSS.supports('cursor', juego) ? juego : `${a} 16 16, crosshair`);
+}
 function drawOverlay() {
   resetCtx(ovX);
   updateSelBar();
@@ -1197,24 +1244,7 @@ function drawOverlay() {
     ovX.fillStyle = 'rgba(0,113,227,.08)'; ovX.strokeStyle = '#0071E3'; ovX.lineWidth = 1;
     ovX.fillRect(ax, ay, bx - ax, by - ay); ovX.strokeRect(ax, ay, bx - ax, by - ay);
   }
-  if (laser.length || laserOn) {
-    const now = performance.now(), life = 650;
-    laser = laser.filter((q) => now - q.t < life);
-    ovX.lineCap = 'round'; ovX.lineJoin = 'round'; ovX.shadowColor = '#ff2d2d'; ovX.shadowBlur = 14;
-    for (let i = 1; i < laser.length; i++) {
-      const a = laser[i - 1], b = laser[i], k = 1 - (now - b.t) / life;
-      const [ax, ay] = toScreen(a.x, a.y), [bx, by] = toScreen(b.x, b.y);
-      ovX.strokeStyle = `rgba(255,40,40,${k})`; ovX.lineWidth = 2 + 5 * k;
-      ovX.beginPath(); ovX.moveTo(ax, ay); ovX.lineTo(bx, by); ovX.stroke();
-    }
-    if (hover && (laserOn || S.tool === 'laser')) {
-      ovX.fillStyle = '#ff2d2d'; ovX.beginPath(); ovX.arc(hover[0], hover[1], 6, 0, Math.PI * 2); ovX.fill();
-    }
-    ovX.shadowBlur = 0;
-  } else if (hover && S.tool === 'laser') {
-    ovX.shadowColor = '#ff2d2d'; ovX.shadowBlur = 14; ovX.fillStyle = '#ff2d2d';
-    ovX.beginPath(); ovX.arc(hover[0], hover[1], 6, 0, Math.PI * 2); ovX.fill(); ovX.shadowBlur = 0;
-  }
+  if (laser.length || S.tool === 'laser') drawLaser(ovX);
   if (act && act.type === 'brushAdj') drawSizeGuide(ovX, act.cx, act.cy, 1);
   else {
     const age = performance.now() - sizeGuide;
@@ -1305,9 +1335,10 @@ function setTitle() {
 
 /* ---------- Puntero ---------- */
 function setCursor() {
-  const c = { select: 'default', hand: 'grab', text: 'text', math: 'text', eraser: 'none', laser: 'none' }[S.tool] || 'crosshair';
+  const c = { select: 'default', hand: 'grab', text: 'text', math: 'text', eraser: 'none' }[S.tool] || (S.tool === 'laser' ? (tipoPuntero === 'mouse' ? cursorLaser() : 'none') : 'crosshair');
   ovC.style.cursor = spaceDown ? 'grab' : c;
 }
+function verPuntero(e) { const t = e.pointerType || 'mouse'; if (t !== tipoPuntero) { tipoPuntero = t; if (S.tool === 'laser') setCursor(); } }
 function startPan(e) { act = { type: 'pan', id: e.pointerId, sx: e.clientX, sy: e.clientY, v0: { ...view() } }; ovC.style.cursor = 'grabbing'; }
 function startPinch() {
   const [a, b] = [...touches.values()];
@@ -1322,6 +1353,7 @@ function doPinch() {
 }
 
 ovC.addEventListener('pointerdown', (e) => {
+  verPuntero(e);
   lastPtr = e.pointerType || 'mouse';
   closePops();
   if (mx.st) { commitMath(); if (S.tool === 'math') { e.preventDefault(); return; } }
@@ -1329,7 +1361,7 @@ ovC.addEventListener('pointerdown', (e) => {
   if (e.pointerType === 'pen') penSeen = true;
   if (e.pointerType === 'touch') {
     touches.set(e.pointerId, { x: e.clientX, y: e.clientY });
-    if (touches.size === 2) { live = null; laserOn = false; act = startPinch(); req(); return; }
+    if (touches.size === 2) { live = null; act = startPinch(); req(); return; }
     if (touches.size > 2) return;
     if (penSeen) { try { ovC.setPointerCapture(e.pointerId); } catch (_) {} startPan(e); return; }
   }
@@ -1396,7 +1428,7 @@ ovC.addEventListener('pointerdown', (e) => {
       openMathEditor(h ? { item: h } : { x: wx, y: wy - WIDTHS.text.v * 0.6 / v.s }); break;
     }
     case 'compass': act = { type: 'compass', id, C: [wx, wy], P: [wx, wy], r: 0, a0: null, last: 0, sweep: 0, lockR: false }; break;
-    case 'laser': act = { type: 'laser', id }; laserOn = true; laser.push({ x: wx, y: wy, t: performance.now() }); break;
+    case 'laser': act = { type: 'laser', id }; laserPunto(e, true); break;
     case 'select': selectDown(e, wx, wy); break;
     case 'lasso': lassoDown(e, wx, wy); break;
   }
@@ -1404,6 +1436,7 @@ ovC.addEventListener('pointerdown', (e) => {
 });
 
 ovC.addEventListener('pointermove', (e) => {
+  verPuntero(e);
   hover = [e.clientX, e.clientY];
   if (CL.spot) moveSpot(e.clientX, e.clientY);
   if (e.pointerType === 'touch' && touches.has(e.pointerId)) {
@@ -1413,9 +1446,9 @@ ovC.addEventListener('pointermove', (e) => {
   if (!act) {
     drawOverlay();
     if (CL.spot) moveSpot(e.clientX, e.clientY);
-    { const [hx, hy] = toWorld(e.clientX, e.clientY), ih = insHit(hx, hy); if (ih) { ovC.style.cursor = ih.part === 'rot' ? 'alias' : 'grab'; return; } else if (ovC.style.cursor === 'grab' && S.tool !== 'hand' && !spaceDown) setCursor(); }
+    { const [hx, hy] = toWorld(e.clientX, e.clientY), ih = insHit(hx, hy); if (ih) { ovC.style.cursor = ih.part === 'rot' ? 'alias' : 'grab'; return; } else if (['grab', 'alias'].includes(ovC.style.cursor) && S.tool !== 'hand' && !spaceDown) setCursor(); }
     if (isSelTool(S.tool)) { const hd = handleAt(e.clientX, e.clientY); ovC.style.cursor = hd ? (hd.c === 'nw' || hd.c === 'se' ? 'nwse-resize' : 'nesw-resize') : 'default'; }
-    if (S.tool === 'laser') req(); return;
+    return;
   }
   const v = view();
   if (act.type === 'pan') {
@@ -1486,7 +1519,7 @@ ovC.addEventListener('pointermove', (e) => {
       if (e.shiftKey) [x, y] = constrain(live, x, y);
       live.x2 = r2(x); live.y2 = r2(y); break;
     }
-    case 'laser': for (const ev of evs) { const [x, y] = toWorld(ev.clientX, ev.clientY); laser.push({ x, y, t: performance.now() }); } break;
+    case 'laser': for (const ev of evs) laserPunto(ev); reqEncima(); return;
     case 'marquee': act.x2 = wx; act.y2 = wy; break;
     case 'lasso': for (const ev of evs) { const [x, y] = toWorld(ev.clientX, ev.clientY), l = act.pts[act.pts.length - 1]; if (Math.hypot(x - l[0], y - l[1]) * v.s > 2) act.pts.push([x, y]); } break;
     case 'resize': {
@@ -1564,7 +1597,7 @@ function endPointer(e) {
       live = null; changed(); break;
     case 'erase': if (a.did) changed(); break;
     case 'shape': finishShape(a, e); break;
-    case 'laser': laserOn = false; break;
+    case 'laser': break;
     case 'marquee': {
       const r = [Math.min(a.x1, a.x2), Math.min(a.y1, a.y2), Math.max(a.x1, a.x2), Math.max(a.y1, a.y2)];
       const found = P().items.filter((it) => { if (it.er || it.locked) return false; const b = bbox(it); return b[0] <= r[2] && b[2] >= r[0] && b[1] <= r[3] && b[3] >= r[1]; });
@@ -3270,7 +3303,7 @@ function setTool(t) {
   if (mx.st && t !== 'math') commitMath();
   if (SHAPES.some((s) => s[0] === t)) S.lastShape = t;
   if (S.tool !== t && !MODE_TOOLS.includes(S.tool)) prevTool = S.tool;
-  S.tool = t; laserOn = false;
+  S.tool = t;
   if (!isSelTool(t)) S.sel = [];
   for (const g of TGROUPS) if (g.tools && g.tools.includes(t) && !barPins.has(t)) groupLast[g.id] = t;
   $('#symbols').classList.toggle('show', t === 'text');
@@ -3711,6 +3744,9 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.14.1', items: [
+    ['🔴', 'El puntero láser ya no va a tirones: el punto rojo sigue al mouse sin atraso y la estela sale lisa, también con la pizarra llena.']
+  ] },
   { v: '1.14.0', items: [
     ['📖', 'Guía en el inicio: todas las características con imágenes, cómo se usa cada una y un botón para probarla con los pasos al lado.'],
     ['🖼️', 'Las imágenes pegadas ya se ven con sus colores exactos: antes quedaban un poco grises.']
