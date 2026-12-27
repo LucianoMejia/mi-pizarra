@@ -3501,7 +3501,7 @@ function buildMenu() {
     ...(isStandalone() ? [] : [['install', 'Instalar Mi Pizarra como app', '', installApp]]),
     ['share', 'Recomendar Mi Pizarra', '', shareApp],
     ['tools', 'Restablecer barra de herramientas', '', resetBar], ['sparkle', 'Novedades', '', openHistory],
-    ['info', 'Acerca de Mi Pizarra', '', openAbout]
+    ['lock', 'Privacidad y términos', '', () => window.open('privacidad.html', '_blank', 'noopener')], ['info', 'Acerca de Mi Pizarra', '', openAbout]
   ];
   const m = $('#menuPop'); m.innerHTML = '<h4>Mi Pizarra</h4>';
   for (const it of items) {
@@ -3744,6 +3744,9 @@ function wire() {
    Para publicar una versión nueva, agrega un bloque ARRIBA de la lista (no borres los anteriores).
    Quien se haya saltado versiones verá todas las novedades que se perdió. */
 const CHANGELOGS = [
+  { v: '1.15.0', items: [
+    ['🔒', 'Política de privacidad y términos del servicio: qué datos se guardan, qué recibe la app si entras con Google y cómo borrarlos. Están en Menú → Privacidad y términos.']
+  ] },
   { v: '1.14.1', items: [
     ['🔴', 'El puntero láser ya no va a tirones: el punto rojo sigue al mouse sin atraso y la estela sale lisa, también con la pizarra llena.']
   ] },

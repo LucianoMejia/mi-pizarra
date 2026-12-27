@@ -1,8 +1,8 @@
 /* Mi Pizarra — service worker: funciona sin internet y se actualiza solo. */
-const VERSION = 'mi-pizarra-v1.14.1';
+const VERSION = 'mi-pizarra-v1.15.0';
 const SHELL = [
-  './', './index.html', './styles.css?v=1.14.1', './script.js?v=1.14.1', './nube.js?v=1.14.1', './nube.css?v=1.14.1', './clase.js?v=1.14.1', './plantillas.js?v=1.14.1', './notas.js?v=1.14.1', './amano.js?v=1.14.1', './escribir.js?v=1.14.1', './guia.js?v=1.14.1', './guia.css?v=1.14.1', './inicio.js?v=1.14.1', './inicio.css?v=1.14.1', './matematicas.js?v=1.14.1', './ejercicios.js?v=1.14.1', './red-neuronal.js?v=1.14.1', './asistente.js?v=1.14.1', './logo.svg?v=1.14.1',
-  './favicon.ico?v=1.14.1', './icon-180.png?v=1.14.1', './icon-192.png', './icon-512.png', './manifest.webmanifest', './modelo/intenciones.json', './modelo/amano.json'
+  './', './index.html', './styles.css?v=1.15.0', './script.js?v=1.15.0', './nube.js?v=1.15.0', './nube.css?v=1.15.0', './clase.js?v=1.15.0', './plantillas.js?v=1.15.0', './notas.js?v=1.15.0', './amano.js?v=1.15.0', './escribir.js?v=1.15.0', './guia.js?v=1.15.0', './guia.css?v=1.15.0', './inicio.js?v=1.15.0', './inicio.css?v=1.15.0', './matematicas.js?v=1.15.0', './ejercicios.js?v=1.15.0', './red-neuronal.js?v=1.15.0', './asistente.js?v=1.15.0', './logo.svg?v=1.15.0', './acerca.html', './privacidad.html', './terminos.html', './legal.css?v=1.15.0', './logo.svg', './guia/lapices.webp',
+  './favicon.ico?v=1.15.0', './icon-180.png?v=1.15.0', './icon-192.png', './icon-512.png', './manifest.webmanifest', './modelo/intenciones.json', './modelo/amano.json'
 ];
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));

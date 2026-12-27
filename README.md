@@ -190,7 +190,7 @@ Cómo está hecho y cómo volver a entrenarla: [RED-NEURONAL.md](RED-NEURONAL.md
 ## Publicar una versión nueva
 
 1. En `script.js` agrega un bloque nuevo **arriba** de `CHANGELOGS` con la versión y sus cambios (emoji + texto). No borres los anteriores: quien se salte versiones verá todas las novedades que se perdió, y en Menú → Novedades está el historial completo.
-2. En `index.html` y `sw.js` cambia el número de versión (`?v=…` y `VERSION`).
+2. En `index.html`, `sw.js` y las páginas que usan `legal.css` cambia el número de versión (`?v=…` y `VERSION`).
 3. Haz commit y push. Quien ya usaba Mi Pizarra verá una sola vez, abajo a la derecha, las novedades de las versiones que no había visto (las personas nuevas no lo ven).
 
 ## Créditos
@@ -207,6 +207,7 @@ Hecho por **José Luciano Mejía Arias** · [Instagram](https://instagram.com/lu
 - `inicio.js`, `inicio.css` — pantalla de inicio con todas las pizarras
 - `nube.js`, `nube.css` — cuentas, compartir y trabajo en vivo · `servidor/` — su servidor · `tests/` — pruebas del Asistente
 - `modelo/intenciones.json` — pesos de la red · `entrenamiento/` — `entrenar.py` y `frases.txt` para volver a entrenarla
+- `acerca.html`, `privacidad.html`, `terminos.html`, `legal.css` — qué es la app, política de privacidad y términos (los pide Google para «Continuar con Google»). Si cambia qué datos se guardan o con quién se comparten, hay que actualizarlos y cambiar su fecha
 - `manifest.webmanifest`, `sw.js` — app instalable y modo sin conexión
 - `logo.svg`, `icon-*.png`, `favicon.ico` — íconos · `og-image.jpg` — vista previa al compartir el link
 - `vendor/mathjax` (fórmulas) y `vendor/pdfjs` (PDFs) — librerías incluidas para que funcione sin internet; se cargan solo cuando se usan

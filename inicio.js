@@ -251,6 +251,7 @@ function pintar() {
     if (otras.length) nuevo.push(el('h2', {}, 'Compartidas conmigo'), reja(otras.map((p) => deCuenta(p, false))));
     if (l && l.papelera && !busca && !donde.carpeta) nuevo.push(el('button', { clase: 'nv-link in-aPapelera', onclick: () => ir({ papelera: true }) }, `Papelera (${l.papelera})`));
     if (!busca && !donde.carpeta) nuevo.push(NUBE.guiaPortada(verGuia));
+    if (!aparte) nuevo.push(el('footer', { clase: 'in-info' }, A.aPagina('acerca.html', 'Qué es Mi Pizarra'), A.aPagina('privacidad.html', 'Privacidad'), A.aPagina('terminos.html', 'Términos')));
   }
   mirar.disconnect(); cuerpo.replaceChildren(...nuevo); cuerpo.scrollTop = y;
   if (donde.versiones) for (const n of cuerpo.querySelectorAll('[data-t]')) if (!fotos.has(donde.versiones + '@' + n.dataset.t)) mirar.observe(n);

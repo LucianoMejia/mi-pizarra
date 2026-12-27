@@ -99,3 +99,8 @@ body.en-inicio :is(#nubePanel, #keysPanel){ z-index:45; } body.en-inicio .wn{ z-
   #pagebar #pageLabel{ min-width:46px; }
 }
 @media (max-width: 380px){ #pagebar .ib{ width:33px; } #pagebar .sep{ margin:0 2px; } }
+
+.in-info{ display:flex; flex-wrap:wrap; justify-content:center; gap:0 22px; margin-top:44px; padding-top:10px; border-top:1px solid var(--rule); }
+.in-info a, .legales a{ display:inline-flex; align-items:center; min-height:44px; color:var(--ink-soft); font:400 14px/1.2 var(--font-ui); text-underline-offset:3px; border-radius:var(--radius-sm); }
+.legales{ display:flex; justify-content:center; gap:0 18px; margin-top:6px; }
+.note.legal{ margin-top:12px; } .note.legal a{ color:var(--accent-text); text-underline-offset:2px; }

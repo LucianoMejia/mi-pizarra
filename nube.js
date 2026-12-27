@@ -22,6 +22,9 @@ const azar = (n) => btoa(String.fromCharCode(...crypto.getRandomValues(new Uint8
 const nid = () => azar(9);
 const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
 
+// Enlaces a las páginas de información; se abren aparte para no salir de la pizarra.
+const aPagina = (u, txt) => el('a', { href: u, target: '_blank', rel: 'noopener' }, txt);
+
 /* ---------- Servicio ---------- */
 let base = '', cfg = null, buscando = null;
 let token = leer(K_SESION), yo = null;
@@ -885,6 +888,7 @@ function verEntrar() {
     try { abrirSesion(await pedir('POST', '/api/auth/' + (nuevo ? 'registro' : 'entrar'), { usuario: u.value, nombre: n ? n.value : '', clave: c.value }, { sinSesion: true })); toast(`Hola, ${yo.nombre}`); if (N) conectar(); trasEntrar(); }
     catch (x) { err.textContent = x.message; ok.disabled = false; }
   } }, u, n, c, err, ok), el('button', { clase: 'nv-link', onclick: () => { modo = nuevo ? 'entrar' : 'crear'; cuerpo.dataset.v = ''; if (document.activeElement) document.activeElement.blur(); pintarPanel(); } }, nuevo ? 'Ya tengo cuenta' : 'Crear una cuenta nueva'));
+  cuerpo.append(el('p', { clase: 'note legal' }, 'Al entrar o crear una cuenta aceptas los ', aPagina('terminos.html', 'términos del servicio'), ' y la ', aPagina('privacidad.html', 'política de privacidad'), '.'));
   if (nuevo) cuerpo.append(el('p', { clase: 'note' }, 'Guarda bien tu contraseña: si la olvidas no se puede recuperar' + (cfg.proveedores.length ? ', salvo que conectes ' + cfg.proveedores.map((p) => p.nombre).join(' o ') + ' a tu cuenta.' : '.')));
 }
 
@@ -914,13 +918,13 @@ function verCuenta() {
     if (!confirm('¿Borrar tu cuenta? Se borran también todas tus pizarras, para ti y para quienes las comparten. No se puede recuperar.')) return;
     let clave = ''; if (yo.tieneClave) { clave = prompt('Escribe tu contraseña para confirmar'); if (clave === null) return; }
     try { await pedir('POST', '/api/yo/borrar', { confirmar: true, clave }); if (N) soltar(true, true); cerrarSesionLocal(); vista = 'inicio'; pintarPanel(); toast('Cuenta borrada'); } catch (e) { fallo(e); }
-  } }, 'Borrar mi cuenta'));
+  } }, 'Borrar mi cuenta'), el('p', { clase: 'note legal' }, aPagina('privacidad.html', 'Qué datos guardamos y cómo borrarlos')));
 }
 addEventListener('keydown', (e) => { if (e.key === 'Escape' && panel.classList.contains('show')) { cerrarPanel(); e.stopPropagation(); } }, true);
 
 NUBE.conCuenta = () => !!token; NUBE.nueva = nuevaEnCuenta;
 NUBE.api = {
-  pedir, el, boton, campo, ocupando, fallo, hace, inicial, limpio, repartir, leer, poner, cargarTodo, ponerLista, abrir, soltar, crear, editarFicha, copiar, mandarMini, cerrarPanel, ponerHash,
+  pedir, el, boton, campo, ocupando, fallo, hace, inicial, limpio, repartir, leer, poner, cargarTodo, ponerLista, abrir, soltar, crear, editarFicha, copiar, mandarMini, cerrarPanel, ponerHash, aPagina,
   get yo() { return yo; }, get abierta() { return N; }, get lista() { return lista; }, get error() { return error; }, get enlace() { return enlace; }
 };
 

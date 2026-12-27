@@ -1,0 +1,34 @@
+/* Mi Pizarra — páginas de información: acerca.html, privacidad.html y terminos.html. Los colores son los de styles.css. */
+:root{
+  --accent:#0071E3; --radius-md:12px; --radius-sm:9px; --ease-out:cubic-bezier(0.23, 1, 0.32, 1);
+  --font-ui:-apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display:-apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --paper:#F5F5F7; --panel:#FFFFFF; --ink:#1D1D1F; --ink-soft:#6E6E73; --rule:#D2D2D7; --separator:rgba(60,60,67,.14); --fill:rgba(118,118,128,.12);
+  --accent-text:#0066CC; --focus:rgba(0,113,227,.38);
+  color-scheme:light dark;
+}
+@media (prefers-color-scheme:dark){
+  :root{ --paper:#000000; --panel:#1C1C1E; --ink:#F5F5F7; --ink-soft:#98989D; --rule:#38383A; --separator:rgba(84,84,88,.55); --fill:rgba(118,118,128,.24); --accent-text:#62A9EE; }
+}
+*{ box-sizing:border-box; }
+body{ margin:0; background:var(--paper); color:var(--ink); font:400 17px/1.55 var(--font-ui); letter-spacing:-0.011em; -webkit-font-smoothing:antialiased; }
+a{ color:var(--accent-text); text-underline-offset:3px; border-radius:4px; }
+:focus-visible{ outline:none; box-shadow:0 0 0 4px var(--focus); }
+header, main, footer{ width:min(720px, 100%); margin:0 auto; padding-left:calc(24px + env(safe-area-inset-left,0px)); padding-right:calc(24px + env(safe-area-inset-right,0px)); }
+header{ display:flex; align-items:center; justify-content:space-between; gap:16px; padding-top:18px; }
+.marca{ display:flex; align-items:center; gap:10px; min-height:44px; color:var(--ink); font:600 18px/1 var(--font-display); letter-spacing:-0.022em; text-decoration:none; }
+.marca img{ border-radius:8px; }
+.abrir{ display:inline-flex; align-items:center; min-height:44px; padding:0 18px; border-radius:var(--radius-sm); background:var(--accent); color:#fff; font:500 15px/1.2 var(--font-ui); text-decoration:none; white-space:nowrap; transition:transform 160ms var(--ease-out); }
+.abrir:active{ transform:scale(.97); }
+main{ padding-top:44px; padding-bottom:28px; }
+h1{ margin:0 0 8px; font:700 38px/1.12 var(--font-display); letter-spacing:-0.028em; text-wrap:balance; }
+h2{ margin:44px 0 10px; font:600 23px/1.25 var(--font-display); letter-spacing:-0.02em; }
+p, ul{ margin:0 0 14px; } ul{ padding-left:22px; } li{ margin-bottom:7px; }
+.fecha{ color:var(--ink-soft); font-size:15px; }
+.resumen{ margin:28px 0 0; padding:20px 22px; border-radius:var(--radius-md); background:var(--panel); box-shadow:0 0 0 .5px var(--separator); } .resumen :last-child{ margin-bottom:0; }
+.tabla{ overflow-x:auto; margin-bottom:14px; } table{ width:100%; border-collapse:collapse; font-size:15.5px; line-height:1.45; }
+th, td{ padding:12px 14px 12px 0; border-bottom:1px solid var(--separator); text-align:left; vertical-align:top; } th{ font-weight:600; } thead th{ color:var(--ink-soft); font-size:14px; }
+.captura{ display:block; width:100%; height:auto; margin:26px 0 6px; border-radius:var(--radius-md); box-shadow:0 0 0 .5px var(--rule); }
+footer{ display:flex; flex-wrap:wrap; gap:0 22px; padding-top:18px; padding-bottom:calc(36px + env(safe-area-inset-bottom,0px)); font-size:15px; } footer a{ display:inline-flex; align-items:center; min-height:44px; }
+@media (max-width:560px){ h1{ font-size:31px; } main{ padding-top:30px; } td, th{ padding-right:10px; } }
+@media (max-width:560px){ .datos, .datos tbody, .datos tr, .datos td{ display:block; } .datos thead{ display:none; } .datos tr{ padding:12px 0; border-bottom:1px solid var(--separator); } .datos td{ padding:0; border:0; } .datos td:first-child{ margin-bottom:3px; font-weight:600; } }
